@@ -795,6 +795,27 @@ def test_successful_segment_start_clears_old_incident(live):
     assert child.wait(timeout=5) == 0
 
 
+def test_incident_not_written_without_the_lifecycle_lock(live):
+    import fcntl
+
+    home, start = live
+    (home / "current.state").write_bytes(b"\x88")
+    with (home / "live.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert start([{}]).wait(timeout=5) == 4
+    assert not (home / "incident.json").exists()
+
+
+def test_unremovable_old_incident_does_not_abort_the_new_segment(live):
+    home, start = live
+    (home / "incident.json").mkdir()
+    (home / "incident.json" / "keep").write_text("x")
+    child = start([{"wait": True}])
+    wait_until(lambda: (home / "runs/live-0001/ready").exists())
+    (home / "stop").touch()
+    assert child.wait(timeout=5) == 0
+
+
 def test_incident_uses_newest_accepted_run_and_next_unused_number(live):
     home, start = live
     for number in (9999, 10000, 10001):
@@ -809,7 +830,7 @@ def test_incident_uses_newest_accepted_run_and_next_unused_number(live):
     assert start([{}]).wait(timeout=5) == 4
     incident = load(home / "incident.json")
     assert incident["last_accepted_state"] == str(home / "runs/live-10000/final.state")
-    assert "start live-10002" in incident["suggested_steps"][-1]
+    assert "start live-0002" in incident["suggested_steps"][-1]  # next_run(): counter + 1
 
 
 def test_successor_refuses_missing_accepted_final_or_untrusted_checkpoint(tmp_path):

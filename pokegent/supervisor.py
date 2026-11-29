@@ -161,11 +161,13 @@ class Supervisor:
             ("whiteout limit", "whiteout"), ("current.state", "bad_pointer"),
         ) if text in reason), "other")
         state = self.last_accepted_state()
-        numbers = [int(p.name[5:]) for p in (self.home / "runs").glob("live-*")
-                   if p.name[5:].isdigit()]
+        # Same allocation as next_run(): the counter, then the first free run directory.
+        next_run = 0
         with suppress(ValueError, OSError):
-            numbers.append(int((self.home / "counter").read_text()))
-        next_run = max(numbers + [0]) + 1
+            next_run = max(0, int((self.home / "counter").read_text().strip()))
+        next_run += 1
+        while (self.home / "runs" / f"live-{next_run:04d}").exists():
+            next_run += 1
         write_json(self.home / "incident.json", {
             "at": datetime.now(timezone.utc).isoformat(), "kind": kind,
             "run_id": record.get("run_id"), "reason": reason, "exit_code": exit_code,
@@ -438,7 +440,8 @@ class Supervisor:
             try:
                 metadata.update(pid=child.pid, status="running")
                 write_json(record_path, metadata)
-                (self.home / "incident.json").unlink(missing_ok=True)
+                with suppress(OSError):
+                    (self.home / "incident.json").unlink(missing_ok=True)
                 while child.poll() is None:
                     if deadline is None and (
                         self.stop_requested() or (self.home / "restart").exists()
@@ -485,18 +488,25 @@ class Supervisor:
         self.journal(f"end {run_id} rc={rc} verdict={name} state_ok={successor is not None}")
         return metadata, read_json(out / "summary.json") is not None
 
+    def report_incident(self, reason: str, exit_code: int) -> None:
+        """Write the incident only while holding the lifecycle lock (skipped if held elsewhere)."""
+        with suppress(ValueError, OSError), (self.home / "live.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+            self.incident(reason, exit_code)
+
     def run(self) -> int:
         try:
             code = self._run()
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
-            with suppress(ValueError, OSError):
-                self.incident(str(exc), 4)
+            self.report_incident(str(exc), 4)
             raise
         if code in {3, 4, 78}:
             record = read_json(self.home / "live-run.json") or {}
-            with suppress(ValueError, OSError):
-                self.incident(record.get("supervisor_stop_reason") or record.get("state_error")
-                              or "blocked: successor state or shutdown needs review", code)
+            self.report_incident(record.get("supervisor_stop_reason") or record.get("state_error")
+                                 or "blocked: successor state or shutdown needs review", code)
         return code
 
     def _run(self) -> int:
