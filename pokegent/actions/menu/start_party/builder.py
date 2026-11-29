@@ -226,6 +226,30 @@ def _verb(scene: str, entry: MenuEntry) -> str:
     return ACTION_VERBS.get(entry.stable_key, entry.label.replace(" ", "_"))
 
 
+def _cant_use_here(snapshot: StateSnapshot, key: str) -> bool:
+    from pokegent.actions.field.fly import FLY_MAP_TYPES  # lazy: field imports this module
+
+    state = getattr(snapshot, "map", None)
+    if state is None or state.identity.identity_verified is not True:
+        return False  # Unknown map facts do not add a restriction to the ROM's menu.
+    identity = state.identity
+    # pret src/party_menu.c SetUpFieldMove_Fly and src/fldeff_teleport.c
+    # SetUpFieldMove_Teleport call overworld.c Overworld_MapTypeAllowsTeleportAndFly.
+    if key in {"party_action:field_move:19", "party_action:field_move:100"}:
+        return identity.map_type not in FLY_MAP_TYPES
+    # pret src/fldeff_dig.c SetUpFieldMove_Dig -> item_use.c CanUseEscapeRopeOnCurrMap:
+    # allowEscaping is authoritative, including caves where escaping is disabled.
+    if key == "party_action:field_move:91":
+        return identity.allow_escaping is False
+    # pret src/fldeff_flash.c SetUpFieldMove_Flash; include/constants/flags.h:
+    # FLAG_SYS_FLASH_ACTIVE = SYS_FLAGS (0x800) + 6. flashLevel is current darkness.
+    if key == "party_action:field_move:148":
+        flags = getattr(snapshot, "flags", None)
+        return (identity.cave != 1 or state.flash_level == 0
+                or (flags is not None and flags.is_set(0x806)))
+    return False
+
+
 class StartPartyBuilder:
     def __init__(self, item_options: ItemOptionBuilder | None = None) -> None:
         self.item_options = item_options
@@ -448,6 +472,9 @@ class StartPartyBuilder:
 
     def _option(self, ctx, scene, entry, mon, selected, *, item_id=None):
         legality = Legality.LEGAL if entry.enabled else Legality.UNAVAILABLE
+        cant_use_here = _cant_use_here(ctx.snapshot, entry.stable_key)
+        if cant_use_here:
+            legality = Legality.UNAVAILABLE
         option_id = (
             f"swap:{mon.personality:08x}"
             if scene == R.PARTY_REORDER and mon is not None
@@ -463,6 +490,7 @@ class StartPartyBuilder:
             legality=legality,
             facts={
                 **_facts(ctx, entry, novelty=novelty),
+                **({"reason": "cant_use_here"} if cant_use_here else {}),
             },
             executor_ref=(
                 (R.REF_GIVE if item_id is not None else R.REF_SELECT)
