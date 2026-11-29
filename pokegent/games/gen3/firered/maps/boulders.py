@@ -641,16 +641,22 @@ class BoulderWorld:
         pos = list(positions)
         msk = mask
         node = None
+        walker = start
         for push in plan.pushes:
             i = self.ids.index(push.boulder)
+            # The player walks to the stand tile first, and walking can change its elevation.
+            stand = None
+            if walker is not None:
+                region = self.region(msk, tuple(pos), walker)
+                stand = self._stand_node(region, push.stand, self.elev[i])
             if push.effect == "fall":
                 pos[i] = -(1 + (self.holes.index(push.dst) if push.dst in self.holes else 0))
             else:
                 pos[i] = self.code(push.dst)
             if push.effect == "switch":
                 msk = self._opened_after(msk, push.dst)
-            elev = start[2] if start is not None else self._elev_at(push.stand)
-            node = (push.src[0], push.src[1], elev)
+            elev = stand[2] if stand is not None else self._elev_at(push.stand)
+            node = walker = (push.src[0], push.src[1], elev)
         return tuple(pos), msk, node
 
     def _elev_at(self, tile: Tile) -> int:
