@@ -695,6 +695,123 @@ def test_invalid_initial_pointer_blocks_before_spawn(live):
     assert not (home / "calls.jsonl").exists()
 
 
+@pytest.mark.parametrize(("kind", "step", "overrides", "code"), [
+    ("stalled", {"rc": 1, "summary": {"stop_reason": "safe_pause"}},
+     {"MAX_STALLED_SEGMENTS": "1"}, 3),
+    ("provider", {"rc": 3, "summary": {"verdict": "owner_review"}}, {}, 3),
+    ("crash", {"rc": 9}, {"MAX_CRASHES": "1"}, 4),
+    ("whiteout", {"summary": {"scenes_entered": {"system.whiteout": 1}}},
+     {"MAX_WHITEOUTS": "1"}, 3),
+    ("other", {"rc": 2}, {}, 4),
+    ("other", {"rc": 4}, {}, 4),
+])
+def test_owner_stops_publish_incident_without_resuming(live, kind, step, overrides, code):
+    home, start = live
+    assert start([step], **overrides).wait(timeout=5) == code
+    incident = load(home / "incident.json")
+    assert incident["kind"] == kind and incident["exit_code"] == code
+    assert incident["run_id"] == "live-0001" and incident["at"].endswith("+00:00")
+    assert incident["reason"] == load(home / "live-run.json")["supervisor_stop_reason"]
+    assert incident["last_accepted_state"] == str(home / "runs/live-0001/final.state")
+    steps = incident["suggested_steps"]
+    assert "stop" in steps[0] and "archive" in steps[1] and "never delete" in steps[1]
+    assert incident["last_accepted_state"] in steps[2] and "ONE text line" in steps[2]
+    assert steps[3] == "systemctl --user reset-failed pokegent-live"
+    assert steps[4] == "systemctl --user start pokegent-live"
+    assert "start live-0002" in steps[5]
+    assert f"incident {kind}: see incident.json" in (home / "journal.log").read_text()
+    assert len(calls(home)) == 1
+
+
+@pytest.mark.parametrize(("content", "kind"), [
+    ('{"status":"blocked","run_id":"live-0007"}', "blocked_record"),
+    ('{"status":"unrecognized"}', "other"),
+    ("{", "other"),
+])
+def test_startup_review_incidents_preserve_metadata(live, content, kind):
+    home, start = live
+    (home / "live-run.json").write_text(content)
+    assert start([{}]).wait(timeout=5) == 4
+    incident = load(home / "incident.json")
+    assert incident["kind"] == kind and incident["exit_code"] == 4
+    assert incident["last_accepted_state"] is None
+    assert (home / "live-run.json").read_text() == content
+    assert not (home / "calls.jsonl").exists()
+
+
+@pytest.mark.parametrize("data", [b"\x88\x00\xff", b"relative.state\n", b"/missing.state\n",
+                                   b"/missing.state\n/another.state\n", None])
+def test_bad_pointer_incident_names_bytes_and_reviewed_hint(live, data):
+    home, start = live
+    old = home / "runs/live-0007"
+    old.mkdir(parents=True)
+    (old / "final.state").write_text("accepted synthetic state")
+    write_json(old / "summary.json", {"states": {"final": "final.state"}})
+    pointer = home / "current.state"
+    if data is None:
+        pointer.unlink()
+    else:
+        pointer.write_bytes(data)
+    assert start([{}]).wait(timeout=5) == 4
+    incident = load(home / "incident.json")
+    assert incident["kind"] == "bad_pointer" and incident["exit_code"] == 4
+    assert f"{len(data or b'')} bytes" in incident["reason"]
+    assert str(old / "final.state") in incident["reason"]
+    assert incident["last_accepted_state"] == str(old / "final.state")
+    assert "codec" not in incident["reason"]
+    assert pointer.read_bytes() == data if data is not None else not pointer.exists()
+    assert not (home / "calls.jsonl").exists()
+
+
+@pytest.mark.parametrize("bad_final", ["rejected", "empty", "symlink", "checkpoint", "no_summary"])
+def test_incident_hint_skips_unaccepted_final_and_never_uses_checkpoint(live, bad_final):
+    home, start = live
+    out = home / "runs/live-0001"
+    out.mkdir(parents=True)
+    final = out / "final.state"
+    if bad_final == "symlink":
+        final.symlink_to(home / "initial.state")
+    elif bad_final != "checkpoint":
+        final.write_text("" if bad_final == "empty" else "unaccepted")
+    (out / "checkpoints").mkdir()
+    (out / "checkpoints/ckpt-0000001.state").write_text("checkpoint")
+    if bad_final != "no_summary":
+        write_json(out / "summary.json", {"states": {
+            "final": None if bad_final in {"rejected", "checkpoint"} else "final.state",
+            "checkpoints": ["ckpt-0000001.state"],
+        }})
+    (home / "current.state").write_bytes(b"\x88")
+    assert start([{}], ALLOW_CHECKPOINT_RECOVERY="true").wait(timeout=5) == 4
+    assert load(home / "incident.json")["last_accepted_state"] is None
+
+
+def test_successful_segment_start_clears_old_incident(live):
+    home, start = live
+    write_json(home / "incident.json", {"kind": "old incident"})
+    child = start([{"wait": True}])
+    wait_until(lambda: (home / "runs/live-0001/ready").exists())
+    assert not (home / "incident.json").exists()
+    (home / "stop").touch()
+    assert child.wait(timeout=5) == 0
+
+
+def test_incident_uses_newest_accepted_run_and_next_unused_number(live):
+    home, start = live
+    for number in (9999, 10000, 10001):
+        out = home / f"runs/live-{number:04d}"
+        out.mkdir(parents=True)
+        (out / "final.state").write_text("synthetic final")
+        write_json(out / "summary.json", {"states": {
+            "final": None if number == 10001 else "final.state",
+        }})
+    (home / "counter").write_text("1\n")
+    (home / "current.state").write_bytes(b"\x88")
+    assert start([{}]).wait(timeout=5) == 4
+    incident = load(home / "incident.json")
+    assert incident["last_accepted_state"] == str(home / "runs/live-10000/final.state")
+    assert "start live-10002" in incident["suggested_steps"][-1]
+
+
 def test_successor_refuses_missing_accepted_final_or_untrusted_checkpoint(tmp_path):
     checkpoints = tmp_path / "checkpoints"
     checkpoints.mkdir()

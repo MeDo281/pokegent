@@ -143,6 +143,62 @@ class Supervisor:
             target.write(line)
         print(line, end="", flush=True)
 
+    def last_accepted_state(self) -> str | None:
+        runs = (p for p in (self.home / "runs").glob("live-*") if p.name[5:].isdigit())
+        for out in sorted(runs, key=lambda p: int(p.name[5:]), reverse=True):
+            if (not out.is_dir() or out.resolve() != out
+                    or read_json(out / "summary.json") is None):
+                continue
+            with suppress(ValueError, OSError):
+                return str(successor_state(out))
+        return None
+
+    def incident(self, reason: str, exit_code: int) -> None:
+        record = read_json(self.home / "live-run.json") or {}
+        kind = next((kind for text, kind in (
+            ("stalled segment limit", "stalled"), ("previous run is blocked", "blocked_record"),
+            ("provider_configuration", "provider"), ("crash limit", "crash"),
+            ("whiteout limit", "whiteout"), ("current.state", "bad_pointer"),
+        ) if text in reason), "other")
+        state = self.last_accepted_state()
+        numbers = [int(p.name[5:]) for p in (self.home / "runs").glob("live-*")
+                   if p.name[5:].isdigit()]
+        with suppress(ValueError, OSError):
+            numbers.append(int((self.home / "counter").read_text()))
+        next_run = max(numbers + [0]) + 1
+        write_json(self.home / "incident.json", {
+            "at": datetime.now(timezone.utc).isoformat(), "kind": kind,
+            "run_id": record.get("run_id"), "reason": reason, "exit_code": exit_code,
+            "last_accepted_state": state,
+            "suggested_steps": [
+                "stop the unit: systemctl --user stop pokegent-live",
+                "archive live-run.json aside (never delete)",
+                "write current.state as ONE text line with the absolute last_accepted_state path: "
+                + (state or "unavailable; owner must review state before restarting"),
+                "systemctl --user reset-failed pokegent-live",
+                "systemctl --user start pokegent-live",
+                f"expected journal line 'start live-{next_run:04d}'",
+            ],
+        })
+        self.journal(f"incident {kind}: see incident.json")
+
+    def current_state(self) -> Path:
+        data = b""
+        try:
+            data = (self.home / "current.state").read_bytes()
+            pointer = data.decode("utf-8").strip()
+            state = Path(pointer)
+            if (len(pointer.splitlines()) == 1 and state.is_absolute() and state.is_file()
+                    and state.stat().st_size > 0):
+                return state
+        except (UnicodeDecodeError, OSError):
+            pass
+        raise ValueError(
+            "current.state must be a text pointer holding one absolute path; "
+            f"found {len(data)} bytes of non-text or invalid pointer data; "
+            f"suggested pointer line: {self.last_accepted_state() or 'unavailable'}"
+        )
+
     def stop_requested(self) -> bool:
         return self.stopping or (self.home / "stop").exists()
 
@@ -382,6 +438,7 @@ class Supervisor:
             try:
                 metadata.update(pid=child.pid, status="running")
                 write_json(record_path, metadata)
+                (self.home / "incident.json").unlink(missing_ok=True)
                 while child.poll() is None:
                     if deadline is None and (
                         self.stop_requested() or (self.home / "restart").exists()
@@ -429,6 +486,20 @@ class Supervisor:
         return metadata, read_json(out / "summary.json") is not None
 
     def run(self) -> int:
+        try:
+            code = self._run()
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            with suppress(ValueError, OSError):
+                self.incident(str(exc), 4)
+            raise
+        if code in {3, 4, 78}:
+            record = read_json(self.home / "live-run.json") or {}
+            with suppress(ValueError, OSError):
+                self.incident(record.get("supervisor_stop_reason") or record.get("state_error")
+                              or "blocked: successor state or shutdown needs review", code)
+        return code
+
+    def _run(self) -> int:
         self.home.mkdir(parents=True, exist_ok=True)
         (self.home / "runs").mkdir(exist_ok=True)
         # Do not unlink this file: replacing it would allow two independent flock inodes.
@@ -454,10 +525,7 @@ class Supervisor:
                     return 0
             while not self.stop_requested():
                 (self.home / "restart").unlink(missing_ok=True)
-                pointer = (self.home / "current.state").read_text(encoding="utf-8").strip()
-                state = Path(pointer)
-                if not state.is_absolute() or not state.is_file() or state.stat().st_size == 0:
-                    raise ValueError("current.state must point to a nonempty absolute file")
+                state = self.current_state()
                 result, has_summary = self.segment(lock.fileno(), state)
                 if result["status"] == "blocked":
                     self.journal(result.get("supervisor_stop_reason")

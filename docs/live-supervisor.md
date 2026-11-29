@@ -103,6 +103,15 @@ older save. Native save validation is performed by the runner, not duplicated by
 No successor means no retry from the old pointer. A blocked `live-run.json` is preserved; after
 reconciliation, archive it and set a reviewed pointer before restarting. Do not delete run history.
 
+Owner-review/blocked stops atomically publish `incident.json` and journal
+`incident <kind>: see incident.json`. The report includes the reason, exit code, newest
+runner-accepted nonempty `final.state` (or null), and ordered owner recovery steps.
+Invalid `current.state` pointers include a byte count and a suggested pointer line; saves
+and pointers are never repaired automatically. Checkpoints are excluded from incident hints.
+Hermes owns review, restart and resume; the supervisor retains its existing stop/exit policy.
+The next successful segment start removes the incident. Delivery uses the file and journal;
+the review observer's existing typed queue does not forward incident details.
+
 Run exit codes `2`/`4` stop for usage/environment review. Other abnormal exits and absent summaries
 count toward the crash window **only when a fresh successor exists**. Controlled interruption is
 neither a crash nor game clear. Crash/whiteout counts are scoped to one supervisor process; process
