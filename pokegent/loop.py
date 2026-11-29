@@ -51,6 +51,7 @@ from pokegent.actions._exec.observation import (
 )
 from pokegent.errors import ErrorCode
 from pokegent.events import EventSink, EventType
+from pokegent.frozen import freeze
 from pokegent.games.gen3.firered.reader.schemas import StateSnapshot
 from pokegent.goals.source import ObjectiveSession, is_objective_rejection
 from pokegent.history import DEFAULT_KEEP, MAX_KEEP, DecisionHistory
@@ -760,6 +761,11 @@ class Runner:
             (*self._recent_failed, *self._warp_blocks, *self._dialog_blocks,
              *alternating_hold_records(*self._alternating_hold, self._decision_seq)),
         )
+        fact = self._progress.repeat_fact(perception.snapshot, self._objective_ids())
+        if fact and perception.frame is not None and perception.frame.scene_id.startswith("field."):
+            context = freeze({**perception.frame.context, "repeat_without_progress": fact})
+            perception = replace(perception, frame=perception.frame.model_copy(
+                update={"context": context}))
         if perception.snapshot.emulator_frame is not None:
             self._frame_no = perception.snapshot.emulator_frame
         self._last_snapshot = perception.snapshot
@@ -2166,6 +2172,7 @@ class Runner:
                     result.status is ActionStatus.APPLIED
                     and result.verified_outcome is True
                 ),
+                repeat_eligible=self._progress_tracks_scene(frame.scene_id),
             )
         self._record_dialog_block(frame, option_id, result, source=source)
         self._record_result(frame, option_id, result)

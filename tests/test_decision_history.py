@@ -377,7 +377,15 @@ def test_actual_provider_keeps_both_cross_map_directions(harness, monkeypatch, k
 
     def execute_spy(frame, option_id):
         assert 'recent_choices' not in frame.context
-        assert any(frame is original for original in built)
+        # The runner may attach the advisory repeat_without_progress context key to a copy of
+        # the frame; the decision id, options and fingerprint must stay those that were built.
+        assert any(
+            frame is original or (
+                frame.decision_id == original.decision_id
+                and frame.options == original.options
+                and frame.state_fingerprint == original.state_fingerprint
+            ) for original in built
+        )
         executed.append(frame)
         return execute(frame, option_id)
 
