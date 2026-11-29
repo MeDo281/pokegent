@@ -624,7 +624,7 @@ class BoulderWorld:
                     states += sub.states
                     if not isinstance(sub, Plan):
                         continue
-                    pos2, msk2, node2 = self._apply(pos, msk, sub)
+                    pos2, msk2, node2 = self._apply(pos, msk, sub, node)
                     nxt.append(((*trail, *sub.pushes), pos2, msk2, node2 or node))
             if best is not None:
                 return self._with_unlocks(best, positions, mask, start)
@@ -636,7 +636,7 @@ class BoulderWorld:
     def _opened(self, mask: int) -> set[Tile]:
         return {s.tile for i, s in enumerate(self.switches) if mask >> i & 1}
 
-    def _apply(self, positions, mask, plan: Plan):
+    def _apply(self, positions, mask, plan: Plan, start: Node | None = None):
         """Final (positions, mask, player node) after a plan."""
         pos = list(positions)
         msk = mask
@@ -649,7 +649,8 @@ class BoulderWorld:
                 pos[i] = self.code(push.dst)
             if push.effect == "switch":
                 msk = self._opened_after(msk, push.dst)
-            node = (push.src[0], push.src[1], self._elev_at(push.stand))
+            elev = start[2] if start is not None else self._elev_at(push.stand)
+            node = (push.src[0], push.src[1], elev)
         return tuple(pos), msk, node
 
     def _elev_at(self, tile: Tile) -> int:
@@ -698,7 +699,7 @@ class BoulderWorld:
 
     def _with_unlocks(self, plan: Plan, positions, mask, start) -> Plan:
         before = self.exits_reachable(positions, mask, start)
-        pos2, msk2, node2 = self._apply(positions, mask, plan)
+        pos2, msk2, node2 = self._apply(positions, mask, plan, start)
         after = self.exits_reachable(pos2, msk2, node2 or start) if plan.pushes else before
         return Plan(plan.goal, plan.pushes, plan.walk, plan.states, plan.opens, plan.drops,
                     tuple(sorted(after - before)))  # fmt: skip
