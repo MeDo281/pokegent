@@ -219,7 +219,17 @@ class BoulderWorld:
             templates=tuple(b.template_xy for b in found),
             start=start,
             fixed=fixed,
-            warp_tiles=frozenset((w.x, w.y) for w in state.warps),
+            warp_tiles=frozenset(
+                (w.x, w.y)
+                for w in state.warps
+                # Same positively inert predicate as targets.warp_target's
+                # not_warp_metatile diagnostic; unknown behaviors stay conservative.
+                if not (
+                    w.trigger is None
+                    and w.tile_behavior is not None
+                    and behavior_info(w.tile_behavior).kind != "unknown"
+                )
+            ),
             holes=tuple(h.tile for h in (data.holes if data else ()))
             or tuple(t for t in _holes(state)),
             switches=switches,
