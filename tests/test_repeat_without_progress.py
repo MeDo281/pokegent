@@ -97,4 +97,3 @@ def test_runner_fact_reaches_payload_and_external_briefing_without_changing_choi
     assert external._briefing["repeat_without_progress"] == fact
     assert trim_briefing({"repeat_without_progress": fact, "events": ["x" * 5000]},
                          max_bytes=1200)["repeat_without_progress"] == fact
-
