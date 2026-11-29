@@ -1,6 +1,9 @@
 """Compact, read-only preparation context; no option or fingerprint inputs."""
+import os
 from typing import Any
 
+from pokegent.games.gen3.firered.rom.rom_data import ProfileError, UnsupportedRomError
+from pokegent.games.gen3.mechanics.next_opponent import _trainer_table_from_rom, next_opponent
 from pokegent.games.gen3.mechanics.team_planning import _mon_level
 
 
@@ -19,7 +22,8 @@ def team_review(ctx: Any, tables: Any) -> dict[str, Any]:
     def read(key, get):
         try:
             return get()
-        except (AttributeError, IndexError, KeyError, TypeError, ValueError, ZeroDivisionError):
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError,
+                ZeroDivisionError, OSError, RuntimeError, ProfileError, UnsupportedRomError):
             if key not in unknown:
                 unknown.append(key)
             return None
@@ -37,6 +41,9 @@ def team_review(ctx: Any, tables: Any) -> dict[str, Any]:
         return getter(move_id).power
 
     result: dict[str, Any] = {}
+    result["next_opponent"] = read("next_opponent", lambda: next_opponent(
+        snap, _trainer_table_from_rom(os.environ.get("FIRERED_ROM_PATH", "")), tables)
+    ) or {"unknown": "opponent data unreadable"}
     party = read("party", lambda: tuple(snap.party))
     if party is not None:
         members = []
