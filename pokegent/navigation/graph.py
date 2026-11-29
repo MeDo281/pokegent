@@ -3210,7 +3210,12 @@ class NavigationGraph:
                 continue
             occupied = {(obj.x, obj.y)}
             if obj.live is not None:
-                occupied.add((obj.live.prev_x, obj.live.prev_y))
+                # Reserve the tile the object left mid-move (the game's previousCoords), but
+                # never a tile the object does not currently occupy: a boulder pushed onto a
+                # ledge stands on one tile, and reserving its template tile from a stale
+                # previousCoords left a phantom wall on the ledge (Victory Road 2F, live-0231).
+                if (obj.live.prev_x, obj.live.prev_y) != (obj.x, obj.y):
+                    occupied.add((obj.live.prev_x, obj.live.prev_y))
             for tile in occupied:
                 positions.setdefault(tile, []).append(obj)
         index = {tile: tuple(objects) for tile, objects in positions.items()}
