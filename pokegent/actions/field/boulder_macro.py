@@ -198,7 +198,7 @@ class BoulderMacro:
         # -- face the boulder (a turn tap never pushes: the game only turns for a short hold)
         if player.facing != push.direction:
             obs = yield Tap(BUTTON[push.direction], hold_frames=TURN_HOLD, wait_frames=TURN_WAIT)
-            ok = yield from m._adopt(walk, obs, start_map)
+            ok = yield from m._adopt(walk, obs, start_map, grace=1)
             if ok != "ok":
                 return ok
             if walk.state.player.facing != push.direction:
@@ -216,7 +216,9 @@ class BoulderMacro:
             return "mismatch"
         obs = yield Tap(BUTTON[push.direction], hold_frames=STEP_HOLD, wait_frames=STEP_WAIT)
         walk.steps += 1
-        ok = yield from m._adopt(walk, obs, start_map)
+        # grace=1: the push input can be consumed by the walk animation; one absorbed foreign
+        # scene turns a guaranteed interrupt into a retry (see _adopt).
+        ok = yield from m._adopt(walk, obs, start_map, grace=1)
         if ok != "ok":
             return ok
         after = self._boulder(walk.state, push.boulder)

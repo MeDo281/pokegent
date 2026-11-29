@@ -3408,7 +3408,10 @@ class FieldMacros:
                 )
                 walk.steps += 1
                 walk.npc_waits = 0
-                ok = yield from self._adopt(walk, obs, start_map, final_step=len(moves) == 1)
+                # grace=1: this step's own input can be consumed by the walk animation instead of
+                # producing a tile; one absorbed foreign scene turns a guaranteed interrupt into a
+                # retry (see _adopt).
+                ok = yield from self._adopt(walk, obs, start_map, final_step=len(moves) == 1, grace=1)
                 if ok != "ok":
                     return ok
                 if move.kind == "forced" and not _at(walk.state, move.dst):
@@ -3493,6 +3496,7 @@ class FieldMacros:
         *,
         final_step: bool = False,
         interaction: tuple[T.Approach, T.Target] | None = None,
+        grace: int = 0,
     ) -> Generator[Step, Observation, str]:
         """Take the observation the executor handed back after the last step.
 
@@ -3500,6 +3504,14 @@ class FieldMacros:
         A foreign scene makes this generator yield a step the executor refuses to send: the macro
         is interrupted there (``INTERRUPTED``), exactly as the contract wants. A map block that is
         unreadable for a moment (a transition) is re-read a few times.
+
+        ``grace`` is the number of foreign scenes the walk may absorb without interrupting. It
+        exists because a walk step's own input can be consumed by the game's walk animation
+        instead of producing a tile (live FireRed, Victory Road 2F: the boulder macro's first
+        approach step never moved the avatar, and the 90-frame postcondition wait that followed
+        was spent re-reading the same foreign scene). Absorbing that one frame and continuing
+        costs nothing when it never happens and turns a guaranteed failure into a retry when it
+        does.
         """
         while True:
             walk.obs = obs
@@ -3511,6 +3523,10 @@ class FieldMacros:
                 continue
             walk.unknown_waits = 0
             if obs.scene.scene_id not in _MOVEMENT_SCENES:
+                if grace > 0:
+                    grace -= 1
+                    obs = yield Advance(UNKNOWN_WAIT_FRAMES)  # let the foreign scene finish
+                    continue
                 m = obs.snapshot.map
                 if final_step and m is not None and _map_key(m) != start_map:
                     walk.state = m
