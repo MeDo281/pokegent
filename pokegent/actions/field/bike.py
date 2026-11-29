@@ -30,7 +30,8 @@ def option_allowed(
     if not has_bicycle(snapshot) or state.player is None:
         return False
     if mounting:
-        return serves and state.identity.biking_allowed and not state.player.biking
+        return (serves and state.identity.biking_allowed
+                and not state.player.biking and not state.player.surfing)
     return state.player.biking and (not state.identity.biking_allowed or not serves)
 
 
@@ -78,8 +79,14 @@ def options(
                 verb="DISMOUNT_BICYCLE",
             )
         ]
-    if goal is None or goal == here or not state.identity.biking_allowed:
+    if goal is None or goal == here:
         return []
+    if not state.identity.biking_allowed or state.player.surfing:
+        reason = "surfing" if state.player.surfing else "cycling forbidden on this map"
+        return [Option(
+            id="bike_on", label="Ride the Bicycle", description=f"Cannot ride: {reason}.",
+            legality=Legality.UNAVAILABLE, facts={"reason": f"no_effect: {reason}"},
+        )]
     if registered == BICYCLE_ITEM_ID:
         action = "Press SELECT to ride the registered Bicycle."
     elif registered == 0:

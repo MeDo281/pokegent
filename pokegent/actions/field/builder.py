@@ -2923,6 +2923,17 @@ class FieldBuilder:
             pred = predict_step(state, d)
             if pred.outcome != "blocked":
                 continue  # a press toward a free tile walks; only blocked sides can be faced
+            tile = state.tile(*pred.to_xy)
+            useful = bool(
+                tile.interactive or tile.surfable or tile.ledge or tile.warp_trigger
+                or tile.warp_index is not None or pred.connection
+                or any((e.x, e.y) == pred.to_xy for e in state.bg_events)
+                or any(
+                    (o.x, o.y) == pred.to_xy and o.hidden_flag_set is not True
+                    and (o.live is None or not o.live.invisible)
+                    for o in state.objects
+                )
+            )
             out.append(
                 Option(
                     id=f"face:{d}",
@@ -2930,12 +2941,13 @@ class FieldBuilder:
                     description=(
                         f"Turn to face {_COMPASS[d]} without moving (something blocks that way)."
                     ),
-                    legality=Legality.LEGAL,
-                    facts={"target": {"kind": "face", "direction": d}, "steps": 0},
-                    executor_ref=FACE,
+                    legality=Legality.LEGAL if useful else Legality.UNAVAILABLE,
+                    facts={"target": {"kind": "face", "direction": d}, "steps": 0,
+                           **({} if useful else {"reason": "no_effect: nothing to face"})},
+                    executor_ref=FACE if useful else None,
                     executor_args={"turn_to": d},
                     risk=Risk.LOW,
-                    postcondition_ref=PC_FACING,
+                    postcondition_ref=PC_FACING if useful else None,
                     verb=VERBS["face"],
                 )
             )

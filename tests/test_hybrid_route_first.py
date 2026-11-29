@@ -12,7 +12,7 @@ from addons.system_one.hybrid import HybridDecider
 from pokegent.actions._exec.models import ActionResult
 from pokegent.actions.field.builder import FieldBuilder
 from pokegent.events import EventType, MemoryEventLog
-from pokegent.games.gen3.firered.maps.map_schema import WarpInfo
+from pokegent.games.gen3.firered.maps.map_schema import BgEventInfo, WarpInfo
 from pokegent.goals.models import Objective
 from pokegent.goals.validate import ResolvedObjective, ResolvedTarget
 from pokegent.loop import Runner, RunnerConfig, RunStatus
@@ -59,7 +59,10 @@ def _draft(*, party=PARTY, wall=False, objects=()):
         grid = list(state.grid.blocks)
         grid[(3 + 7) * 19 + 2 + 7] = 0xC00
         state = state.model_copy(
-            update={"grid": state.grid.model_copy(update={"blocks": tuple(grid)})}
+            update={"grid": state.grid.model_copy(update={"blocks": tuple(grid)}),
+                    "bg_events": (BgEventInfo(index=0, x=2, y=3, elevation=0,
+                        kind_id=7, kind="hidden_item", sign_facing=None, hidden_item=None,
+                        script_ptr=0x100),)}
         )
     warp = _warp()
     state = state.model_copy(update={"warps": (warp,)})
