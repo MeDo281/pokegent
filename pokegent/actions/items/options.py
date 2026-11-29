@@ -514,6 +514,10 @@ class ItemOptionBuilder:
                 return ItemVerdict(
                     Legality.UNAVAILABLE, "Bicycle is not allowed on this map", facts
                 )
+            if not state.player.biking and state.player.surfing:
+                return ItemVerdict(
+                    Legality.UNAVAILABLE, "Bicycle cannot be ridden while surfing", facts
+                )
             mounted = bool(state.player.biking)
             facts.update(
                 {

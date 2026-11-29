@@ -53,12 +53,17 @@ def test_bike_choices_require_effective_mode_change(allowed, surfing, biking, wa
         assert not bike.option_allowed(snap, state, mounting=True, serves=True)
 
 
-def test_catalog_bike_on_is_not_offered_while_surfing():
+def test_catalog_bicycle_is_unavailable_while_surfing():
+    from pokegent.actions.items.options import ItemOptionBuilder
+
     state = _state()
     state = state.model_copy(update={
-        "player": state.player.model_copy(update={"surfing": True}),
+        "identity": state.identity.model_copy(update={"biking_allowed": True}),
+        "player": state.player.model_copy(update={"surfing": True, "biking": False}),
     })
-    snap = SimpleNamespace(usable=True, registered_item=360,
-        bag=(SimpleNamespace(items=(SimpleNamespace(item_id=360, quantity=1),)),))
-    resolved = SimpleNamespace(target=SimpleNamespace(map_key=(1, 1)))
-    assert FieldBuilder._bike_options(snap, state, resolved) == []
+    snap = SimpleNamespace(map=state, registered_item=360)
+    record = SimpleNamespace(
+        item_id=360, capability=SimpleNamespace(field_action="bicycle", battle_action=None)
+    )
+    verdict = ItemOptionBuilder(catalog=None)._without_target(snap, record, "field", None)
+    assert verdict.legality == Legality.UNAVAILABLE
