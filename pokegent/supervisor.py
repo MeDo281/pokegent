@@ -20,6 +20,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from pokegent.events import EventType, read_events
 from pokegent.live import payload, read_json, successor_state, verdict
@@ -183,6 +184,45 @@ class Supervisor:
             ],
         })
         self.journal(f"incident {kind}: see incident.json")
+        self.notify_owner(kind, record.get("run_id"), reason, state)
+
+    def notify_owner(self, kind: str, run_id: Any, reason: str, state: str | None) -> None:
+        """Best-effort one-line message to the owner terminal; never raises, 10 s bound."""
+        target = os.environ.get("POKEGENT_OWNER_TARGET", "")
+        try:
+            raw = os.environ.get("POKEGENT_OWNER_COMMAND")
+            command = json.loads(raw) if raw else (
+                ["hc", "send", "{target}", "{message}"] if target else []
+            )
+            if not command:
+                return
+            if not isinstance(command, list) or not all(
+                isinstance(arg, str) and arg and "\x00" not in arg for arg in command
+            ):
+                raise ValueError("POKEGENT_OWNER_COMMAND must be a JSON argv of strings")
+            message = " ".join(
+                f"incident {kind} run {run_id}: {reason}. Last accepted state {state}. "
+                f"Exact steps: {self.home / 'incident.json'}".split()
+            )[:600]
+            argv = [arg.replace("{target}", target).replace("{message}", message)
+                    for arg in command]
+            child = subprocess.Popen(
+                argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+            try:
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+            finally:
+                # The notifier owns its own session: end the whole group, then reap it.
+                with suppress(OSError):
+                    os.killpg(child.pid, signal.SIGKILL)
+                with suppress(OSError, subprocess.SubprocessError):
+                    child.wait(timeout=2)
+        except Exception:  # noqa: BLE001 - reporting must never change the exit path
+            with suppress(Exception):
+                self.journal("incident owner notification failed")
 
     def current_state(self) -> Path:
         data = b""

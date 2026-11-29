@@ -1155,3 +1155,79 @@ def test_terminal_without_usable_run_path_blocks_before_publication_access(
     assert all(p.read_bytes() == content for p, content in saved.items())
     if bad_path == "absent":
         assert not (out / "exit.json").exists()
+
+
+def _owner_command(tmp_path, script):
+    tool = tmp_path / "owner tool"
+    tool.write_text(f"#!{sys.executable}\n" + script)
+    tool.chmod(0o700)
+    return json.dumps([str(tool), "{target}", "{message}"])
+
+
+def test_incident_is_sent_once_to_the_owner_target(live, tmp_path):
+    home, start = live
+    sent = tmp_path / "sent.txt"
+    command = _owner_command(
+        tmp_path, f"import sys\nopen({str(sent)!r}, 'a').write(' | '.join(sys.argv[1:]) + '\\n')\n"
+    )
+    (home / "current.state").write_bytes(b"\x88")
+    child = start([{}], POKEGENT_OWNER_COMMAND=command, POKEGENT_OWNER_TARGET="hermes-pokejev")
+    assert child.wait(timeout=10) == 4
+    lines = sent.read_text().splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith("hermes-pokejev | incident bad_pointer run None:")
+    assert str(home / "incident.json") in lines[0] and "\n" not in lines[0]
+
+
+def test_hanging_owner_command_cannot_block_or_change_the_incident(live, tmp_path):
+    home, start = live
+    command = _owner_command(tmp_path, "import time\ntime.sleep(60)\n")
+    (home / "current.state").write_bytes(b"\x88")
+    started = time.monotonic()
+    child = start([{}], POKEGENT_OWNER_COMMAND=command, POKEGENT_OWNER_TARGET="hermes-pokejev")
+    assert child.wait(timeout=20) == 4
+    assert time.monotonic() - started < 18
+    assert load(home / "incident.json")["kind"] == "bad_pointer"
+
+
+def test_no_owner_target_sends_nothing(live):
+    home, start = live
+    (home / "current.state").write_bytes(b"\x88")
+    assert start([{}]).wait(timeout=5) == 4
+    assert "notification failed" not in (home / "journal.log").read_text()
+
+
+def test_owner_command_descendants_are_killed_and_bad_config_is_contained(live, tmp_path):
+    home, start = live
+    pidfile = tmp_path / "descendant.pid"
+    command = _owner_command(
+        tmp_path,
+        "import os, time\n"
+        "if os.fork() == 0:\n"
+        f"    open({str(pidfile)!r}, 'w').write(str(os.getpid()))\n"
+        "    time.sleep(60)\n"
+        "time.sleep(60)\n",
+    )
+    (home / "current.state").write_bytes(b"\x88")
+    assert start([{}], POKEGENT_OWNER_COMMAND=command).wait(timeout=20) == 4
+    pid = int(pidfile.read_text())
+    wait_until(lambda: not _alive(pid))
+    # Malformed and deeply nested configurations never replace the exit code.
+    for raw in ('["/bin/true", false, null]', "[" * 1200 + "]" * 1200, "not json"):
+        (home / "incident.json").unlink(missing_ok=True)
+        assert start([{}], POKEGENT_OWNER_COMMAND=raw).wait(timeout=10) == 4
+        assert load(home / "incident.json")["kind"] == "bad_pointer"
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        stat = (Path("/proc") / str(pid) / "stat").read_text()
+        return stat.rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
