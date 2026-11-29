@@ -51,6 +51,7 @@ from pokegent.actions._exec.observation import (
 )
 from pokegent.errors import ErrorCode
 from pokegent.events import EventSink, EventType
+from pokegent.frozen import freeze
 from pokegent.games.gen3.firered.reader.schemas import StateSnapshot
 from pokegent.goals.source import ObjectiveSession, is_objective_rejection
 from pokegent.history import DEFAULT_KEEP, MAX_KEEP, DecisionHistory
@@ -762,7 +763,7 @@ class Runner:
         )
         fact = self._progress.repeat_fact(perception.snapshot, self._objective_ids())
         if fact and perception.frame is not None and perception.frame.scene_id.startswith("field."):
-            context = {**perception.frame.context, "repeat_without_progress": fact}
+            context = freeze({**perception.frame.context, "repeat_without_progress": fact})
             perception = replace(perception, frame=perception.frame.model_copy(
                 update={"context": context}))
         if perception.snapshot.emulator_frame is not None:

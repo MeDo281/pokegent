@@ -80,6 +80,10 @@ def test_runner_fact_reaches_payload_and_external_briefing_without_changing_choi
     assert "repeat_without_progress" not in before.context
     assert before.options == after.options
     assert before.state_fingerprint == after.state_fingerprint
+    with pytest.raises(TypeError):
+        after.context["x"] = 1  # the copy keeps the frame context immutable
+    with pytest.raises(TypeError):
+        after.context["repeat_without_progress"]["options"]["talk:3"] = 0
     fact = to_system_one_payload(after)["state"]["repeat_without_progress"]
     assert fact["options"] == {"talk:3": 4}
     noisy = after.model_copy(update={"context": {**after.context, "noise": "x " * 12000}})
@@ -93,3 +97,4 @@ def test_runner_fact_reaches_payload_and_external_briefing_without_changing_choi
     assert external._briefing["repeat_without_progress"] == fact
     assert trim_briefing({"repeat_without_progress": fact, "events": ["x" * 5000]},
                          max_bytes=1200)["repeat_without_progress"] == fact
+
