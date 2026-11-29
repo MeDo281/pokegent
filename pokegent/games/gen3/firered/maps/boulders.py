@@ -502,7 +502,6 @@ class BoulderWorld:
             if expanded > max_states:
                 return NoPlan(goal, "bound", expanded)
             for i, d, new_code, stand, effect in self.pushes(msk, pos, region):
-                walk = region.dist[stand]
                 x, y = self.tile(pos[i])
                 vx, vy = K.VECTOR[d]
                 src = (x, y)
@@ -513,6 +512,11 @@ class BoulderWorld:
                     continue
                 new_pos = pos[:i] + (new_code,) + pos[i + 1 :]
                 new_mask = self._opened_after(msk, dst) if effect == "switch" else msk
+                # The player walks from the previous push's stand tile (the A* node) to this
+                # stand tile: that is the real cost.  region.dist[stand] is the distance from
+                # the region's start node, so charging it again here double-counts the walk the
+                # player already made (a 19-push plan was billed as 37 steps).
+                walk = region.dist[node] if node in region.dist else 0
                 step = Push(self.ids[i], d, src, dst, (stand[0], stand[1]), walk, effect)
                 ng = g + walk + 1
                 counter += 1
