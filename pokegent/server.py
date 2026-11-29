@@ -777,6 +777,8 @@ class ExternalDecider:
             if frame is not None:
                 if "team_review" in frame.context:
                     briefing["team_review"] = frame.context["team_review"]
+                if "repeat_without_progress" in frame.context:
+                    briefing["repeat_without_progress"] = frame.context["repeat_without_progress"]
                 keys = briefing.get("keys")
                 readable = {key: value for key, value in briefing.items() if key != "keys"}
                 readable = sanitize_internal_text(readable, frame)

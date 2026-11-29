@@ -760,6 +760,11 @@ class Runner:
             (*self._recent_failed, *self._warp_blocks, *self._dialog_blocks,
              *alternating_hold_records(*self._alternating_hold, self._decision_seq)),
         )
+        fact = self._progress.repeat_fact(perception.snapshot, self._objective_ids())
+        if fact and perception.frame is not None and perception.frame.scene_id.startswith("field."):
+            context = {**perception.frame.context, "repeat_without_progress": fact}
+            perception = replace(perception, frame=perception.frame.model_copy(
+                update={"context": context}))
         if perception.snapshot.emulator_frame is not None:
             self._frame_no = perception.snapshot.emulator_frame
         self._last_snapshot = perception.snapshot
@@ -2166,6 +2171,7 @@ class Runner:
                     result.status is ActionStatus.APPLIED
                     and result.verified_outcome is True
                 ),
+                repeat_eligible=self._progress_tracks_scene(frame.scene_id),
             )
         self._record_dialog_block(frame, option_id, result, source=source)
         self._record_result(frame, option_id, result)

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Mapping
 from typing import Any
 
@@ -78,6 +78,25 @@ class ProgressMonitor:
         #: #133: RAM-verified warp/edge hops in order, two copies of a 4-hop block.
         self._hop_window: deque[tuple[str, str]] = deque(maxlen=8)
         self._hop_map_key: tuple[int, int] | None = None
+        self._repeat_window: deque[str] = deque(maxlen=24)
+        self._repeat_key: Any = None
+
+    def repeat_fact(self, snapshot: Any, goal_key: Any) -> dict[str, Any] | None:
+        """Advisory repetition evidence; movement and UI changes do not retire it."""
+        key = (semantic_progress_signature(snapshot, durable_only=True), goal_key)
+        if key != self._repeat_key:
+            self._repeat_window.clear()
+            self._repeat_key = key
+        counts = Counter(self._repeat_window)
+        if max(counts.values(), default=0) < 4:
+            return None
+        return {
+            "decisions": len(self._repeat_window),
+            "options": dict(sorted(((oid, n) for oid, n in counts.items() if n >= 3),
+                                   key=lambda pair: (-pair[1], pair[0]))[:3]),
+            "hint": "same choices without party, bag or flag change; try a different "
+                    "goal-directed option or look at your objective",
+        }
 
     @staticmethod
     def _usable_map_key(value: Any) -> tuple[int, int] | None:
@@ -122,7 +141,10 @@ class ProgressMonitor:
         verified: bool,
         option_id: str | None = None,
         cycle_verified: bool = False,
+        repeat_eligible: bool = False,
     ) -> None:
+        if repeat_eligible and option_id:
+            self._repeat_window.append(option_id)
         self.decisions_since_progress += 1
         self._verified_before = self._signature if verified else None
         if verified and option_id and self._signature is not None:
@@ -287,7 +309,9 @@ class ProgressMonitor:
         return self._signature
 
 
-def semantic_progress_signature(snapshot: Any, frame: Any | None = None) -> str:
+def semantic_progress_signature(
+    snapshot: Any, frame: Any | None = None, *, durable_only: bool = False,
+) -> str:
     """Hash only the state classes that count as live-run progress.
 
     UI/menu/cursor changes intentionally do not count.  Battle frames have no battle block in the
@@ -337,5 +361,7 @@ def semantic_progress_signature(snapshot: Any, frame: Any | None = None) -> str:
             else None
         ),
     }
+    if durable_only:
+        payload = {key: payload[key] for key in ("party", "bag", "flags")}
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
