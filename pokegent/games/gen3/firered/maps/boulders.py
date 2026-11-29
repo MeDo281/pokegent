@@ -6,7 +6,7 @@ data (``references/boulders.yaml``) and never touches the emulator. The model is
 real game was
 measured to follow (``the runtime contracts`` section 11):
 
-* a **push** moves one boulder one tile; the player ends on the tile it pushed from (``stand``)
+* a **push** moves one boulder one tile; the player ends on the boulder's former tile (``src``)
 and must
   walk to the next push tile. The far tile must be free by ``boulder_push_check`` (the rule
   ``predict_step``
@@ -517,7 +517,8 @@ class BoulderWorld:
                 ng = g + walk + 1
                 counter += 1
                 heapq.heappush(
-                    heap, (ng + h(new_pos), ng, counter, new_pos, new_mask, stand, (*trail, step))
+                    heap, (ng + h(new_pos), ng, counter, new_pos, new_mask,
+                           (x, y, self._elev_at(src)), (*trail, step))
                 )
         return NoPlan(goal, "unsolvable", expanded)
 
@@ -648,7 +649,7 @@ class BoulderWorld:
                 pos[i] = self.code(push.dst)
             if push.effect == "switch":
                 msk = self._opened_after(msk, push.dst)
-            node = (push.stand[0], push.stand[1], self._elev_at(push.stand))
+            node = (push.src[0], push.src[1], self._elev_at(push.src))
         return tuple(pos), msk, node
 
     def _elev_at(self, tile: Tile) -> int:
@@ -690,7 +691,8 @@ class BoulderWorld:
                 counter += 1
                 heapq.heappush(
                     heap,
-                    (g + region.dist[stand] + 1, counter, new_pos, new_mask, stand, (*trail, step)),
+                    (g + region.dist[stand] + 1, counter, new_pos, new_mask,
+                     (x, y, self._elev_at((x, y))), (*trail, step)),
                 )
         return NoPlan(goal, "unsolvable", expanded)
 
@@ -745,7 +747,7 @@ class BoulderWorld:
             pos = pos[:i] + (code,) + pos[i + 1 :]
             if effect == "switch":
                 mask = self._opened_after(mask, dst)
-            node = stand
+            node = (x, y, self._elev_at((x, y)))
         return True, len(pushes), ""
 
 
