@@ -154,4 +154,7 @@ supervisors and observers. `ops/pokegent_live_verdict.py RUN_DIR` prints `clear`
 actual rc (from `exit.json` when available), successor path and active objective revision. Whiteout
 uses `scenes_entered["system.whiteout"]`; clear uses the top-level game-clear fact, with no campaign
 objective identifiers. Interruption takes precedence. Notification and agent ownership are separate
-from this writer lifecycle; the supervisor executes no notifier command.
+from this writer lifecycle; the only command the supervisor runs is the optional one-line incident
+notification (`POKEGENT_OWNER_TARGET` or `POKEGENT_OWNER_COMMAND`, a JSON argv of strings with
+`{target}` and `{message}`), bounded to 10 s, its process group killed afterwards, never changing
+the exit path.

@@ -194,19 +194,35 @@ class Supervisor:
             command = json.loads(raw) if raw else (
                 ["hc", "send", "{target}", "{message}"] if target else []
             )
-            if not command or not isinstance(command, list):
+            if not command:
                 return
+            if not isinstance(command, list) or not all(
+                isinstance(arg, str) and arg and "\x00" not in arg for arg in command
+            ):
+                raise ValueError("POKEGENT_OWNER_COMMAND must be a JSON argv of strings")
             message = " ".join(
                 f"incident {kind} run {run_id}: {reason}. Last accepted state {state}. "
                 f"Exact steps: {self.home / 'incident.json'}".split()
             )[:600]
-            argv = [str(arg).replace("{target}", target).replace("{message}", message)
+            argv = [arg.replace("{target}", target).replace("{message}", message)
                     for arg in command]
-            subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, timeout=10, check=False,
-                           start_new_session=True)
-        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
-            self.journal("incident owner notification failed")
+            child = subprocess.Popen(
+                argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+            try:
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+            finally:
+                # The notifier owns its own session: end the whole group, then reap it.
+                with suppress(OSError):
+                    os.killpg(child.pid, signal.SIGKILL)
+                with suppress(OSError, subprocess.SubprocessError):
+                    child.wait(timeout=2)
+        except Exception:  # noqa: BLE001 - reporting must never change the exit path
+            with suppress(Exception):
+                self.journal("incident owner notification failed")
 
     def current_state(self) -> Path:
         data = b""
