@@ -29,6 +29,7 @@ from pokegent.games.gen3.firered.maps.map_schema import (
     MapObject,
     MapState,
     PlayerPlacement,
+    WarpInfo,
 )
 from pokegent.options.models import Option
 from pokegent.state.scenes import SceneResult
@@ -200,3 +201,48 @@ def test_unchanged_world_is_reused_and_still_yields_a_push_step():
     assert plans.plans(state, plans.world(state), ())[GOAL] is first
     step, _ledger = _first_step(state, plans)
     assert isinstance(step, Tap)
+
+
+def _warp_state(behavior, trigger, *, player=(2, 10)):
+    state = _state(player=player, walls=((4, 9), (4, 11)))
+    warp = WarpInfo(
+        index=0, x=3, y=10, elevation=3, dest_group=91, dest_number=8,
+        dest_name=None, dest_warp_id=0, dynamic=False, tile_behavior=behavior,
+        tile_kind=None, trigger=trigger, trigger_direction=None,
+    )
+    blocks = list(state.grid.blocks)
+    blocks[(10 + 7) * (W + 14) + 3 + 7] = 3 | (3 << 12)
+    grid = state.grid.model_copy(update={
+        "blocks": tuple(blocks), "attributes": (*state.grid.attributes, (3, behavior))
+    })
+    return state.model_copy(update={"grid": grid, "warps": (warp,)})
+
+
+def test_plain_floor_warp_landing_can_be_reached_to_push_boulder():
+    # The eastward push's stand tile has an inert warp event.
+    state = _warp_state(MB["MB_NORMAL"], None)
+    plan = BoulderPlans().world(state).solve(GOAL)
+    assert isinstance(plan, Plan), plan
+    assert [(push.src, push.dst, push.stand) for push in plan.pushes] == [
+        ((4, 10), (5, 10), (3, 10)),
+        ((5, 10), (6, 10), (4, 10)),
+    ]
+
+
+@pytest.mark.parametrize("player, can_stand", [((2, 10), False), ((3, 10), True)])
+def test_real_step_warp_only_allows_push_from_current_start(player, can_stand):
+    state = _warp_state(MB["MB_LADDER"], "step", player=player)
+    world = BoulderPlans().world(state)
+    positions, mask = world.initial()
+    region = world.region(mask, positions, world.start_node())
+    assert (world._stand_node(region, (3, 10), 3) is not None) is can_stand
+
+
+@pytest.mark.parametrize("behavior", [None, 0x1FF])
+def test_unknown_warp_behavior_remains_conservative(behavior):
+    state = _warp_state(MB["MB_NORMAL"], None)
+    warp = state.warps[0].model_copy(update={"tile_behavior": behavior})
+    state = state.model_copy(update={"warps": (warp,)})
+    plan = BoulderPlans().world(state).solve(GOAL)
+    assert isinstance(plan, NoPlan)
+    assert plan.reason == "unsolvable"
