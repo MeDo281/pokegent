@@ -518,7 +518,7 @@ class BoulderWorld:
                 counter += 1
                 heapq.heappush(
                     heap, (ng + h(new_pos), ng, counter, new_pos, new_mask,
-                           (x, y, self._elev_at(src)), (*trail, step))
+                           (x, y, stand[2]), (*trail, step))
                 )
         return NoPlan(goal, "unsolvable", expanded)
 
@@ -649,7 +649,7 @@ class BoulderWorld:
                 pos[i] = self.code(push.dst)
             if push.effect == "switch":
                 msk = self._opened_after(msk, push.dst)
-            node = (push.src[0], push.src[1], self._elev_at(push.src))
+            node = (push.src[0], push.src[1], self._elev_at(push.stand))
         return tuple(pos), msk, node
 
     def _elev_at(self, tile: Tile) -> int:
@@ -692,7 +692,7 @@ class BoulderWorld:
                 heapq.heappush(
                     heap,
                     (g + region.dist[stand] + 1, counter, new_pos, new_mask,
-                     (x, y, self._elev_at((x, y))), (*trail, step)),
+                     (x, y, stand[2]), (*trail, step)),
                 )
         return NoPlan(goal, "unsolvable", expanded)
 
@@ -747,7 +747,7 @@ class BoulderWorld:
             pos = pos[:i] + (code,) + pos[i + 1 :]
             if effect == "switch":
                 mask = self._opened_after(mask, dst)
-            node = (x, y, self._elev_at((x, y)))
+            node = (x, y, stand[2])
         return True, len(pushes), ""
 
 
