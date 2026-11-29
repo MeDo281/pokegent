@@ -55,3 +55,10 @@ def test_box_roster_flags_rows_below_an_all_party_level_goal():
     assert "below_goal" not in _entries((), 25)[0]
     # Personality or slot goals address party members, rows carry neither: ignored.
     assert "below_goal" not in _entries(((101, None, 30), (None, 2, 30)), 25)[0]
+
+
+def test_team_review_empty_box_is_known():
+    from test_team_review_fact import FieldBuilder, _ctx, _tables
+
+    review = FieldBuilder(tables=_tables()).build(_ctx(boxes=0)).context["team_review"]
+    assert review["box"] == {"count": 0, "top": [], "truncated": False}

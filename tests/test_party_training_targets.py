@@ -45,3 +45,11 @@ def test_training_targets_use_species_not_nickname():
     targets = _context(snapshot_levels, nicknames=("Sparky", "Zippy", "Boss"))["training_targets"]
     assert "Sparky" not in str(targets) and "Zippy" not in str(targets)
     assert all(t["name"].startswith("species ") or t["name"].isalpha() for t in targets)
+
+
+def test_center_team_review_reuses_objective_training_targets():
+    from test_team_review_fact import FieldBuilder, _ctx, _tables
+
+    fact = FieldBuilder(tables=_tables()).build(_ctx(goals=((None, None, 12),)))
+    assert [(t["slot"], t["goal_level"]) for t in fact.context["team_review"][
+        "training_targets"]] == [(0, 12), (1, 12)]

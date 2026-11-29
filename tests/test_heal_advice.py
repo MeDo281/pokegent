@@ -110,3 +110,11 @@ def test_pp_unreadable_or_without_tables_keeps_todays_advice():
     bare = _tables({}).__class__(species_name=str)  # tables without move_data
     assert _advice((90, 90, 90), tables=bare, pps=(0, 0, 0)) is None
     assert "pp_exhausted" not in _advice((30, 90, 80), tables=_tables({}), pps=(5, 5, 5))
+
+
+def test_center_team_review_reuses_healing_and_league_readiness():
+    from test_team_review_fact import _ctx, _tables
+
+    draft = B.FieldBuilder(tables=_tables()).build(_ctx(name="IndigoPlateau_PokemonCenter_1F"))
+    assert draft.context["team_review"]["heal_advice"] == draft.context["heal_advice"]
+    assert draft.context["team_review"]["league_readiness"] == draft.context["league_readiness"]

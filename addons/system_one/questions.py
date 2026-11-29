@@ -56,7 +56,7 @@ PROMPT_SCHEMA_VERSION = "so-choice/1"
 #: ``system_one.option_order``: the order the criteria are sent in (presentation only)
 OPTION_ORDERS = ("frame", "shuffle")
 REDUCTION_ORDER = ("trim_lists_5", "trim_lists_2", "drop_key", "shorten_text")
-PROTECTED_KEYS = ("scene", "goal", "prompt", "selected_category")
+PROTECTED_KEYS = ("scene", "goal", "prompt", "selected_category", "team_review")
 _HISTORY_HINTS = ("recent", "history", "log", "failed", "previous", "past", "notes", "memory")
 
 Q_FLAT = "action"
