@@ -360,6 +360,15 @@ def _field_free_after_bag_failure(actor, perceiver, _ctx) -> None:
             and ui.menu.summary_screen_open
         ):
             button = "b"
+        elif (
+            callback == "CB2_UpdatePartyMenu"
+            and ui.main.valid and ui.main.callback2.verified
+            and ui.tasks.valid and len(ui.tasks.active) == 1
+            and task_names == {"Task_CancelAfterAorBPress"}
+            and ui.tasks.active[0].func.verified
+        ):
+            # pret party_menu.c Task_CancelAfterAorBPress: B calls CursorCB_Cancel1.
+            button = "b"
         elif "Task_HandleReplaceMoveYesNoInput" in task_names:
             button = "b"  # NO -> proceed to the stop-learning confirmation
         elif "Task_HandleStopLearningMoveYesNoInput" in task_names:

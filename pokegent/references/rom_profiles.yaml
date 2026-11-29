@@ -921,6 +921,11 @@ profiles:
         source: "pret pokefirered 037335f4 src/party_menu.c Task_ClosePartyMenuAfterText; pokefirered.sym 081255bc, size 0x34"
         verified_by:
           - "FireRed USA rev0 read-only ROM binding: handler calls IsPartyMenuTextPrinterActive and Task_ClosePartyMenu; gText_MoveNotLearned waits for input before automatic close"
+      Task_CancelAfterAorBPress:
+        address: 0x0812492C
+        source: "pret pokefirered src/party_menu.c Task_CancelAfterAorBPress"
+        verified_by:
+          - "FireRed USA rev0 source-bound symbol: evidence/give-274-p0/sym/pokefirered.sym 0812492c, size 0x28; A/B calls CursorCB_Cancel1"
       Task_SwitchItemsYesNo:
         address: 0x081238FC
         source: "pret pokefirered src/party_menu.c Task_SwitchItemsYesNo; pokefirered.sym 081238fc, size 0x34"

@@ -369,6 +369,7 @@ TASK_KINDS: dict[str, str] = {
     "Task_HandleChooseMonInput": "party_choose_mon",
     "Task_TryCreateSelectionWindow": "party_submenu",
     "Task_HandleSelectionMenuInput": "party_submenu",
+    "Task_CancelAfterAorBPress": "party_error",
     "Task_UseItem_Normal": "party_use_item",
     "Task_PCMainMenu": "pc_main_menu",
     "Task_TopMenuHandleInput": "player_pc_menu",
