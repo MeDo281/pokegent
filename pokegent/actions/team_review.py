@@ -31,6 +31,11 @@ def team_review(ctx: Any, tables: Any) -> dict[str, Any]:
     def species(mon):
         return tables.species_name(mon.species)
 
+    def move_power(move_id):
+        # Battle lookups expose move_data(); the ROM GameTables exposes move().
+        getter = getattr(tables, "move_data", None) or tables.move
+        return getter(move_id).power
+
     result: dict[str, Any] = {}
     party = read("party", lambda: tuple(snap.party))
     if party is not None:
@@ -48,7 +53,7 @@ def team_review(ctx: Any, tables: Any) -> dict[str, Any]:
                 read(f"party.{i}.types", lambda: types(mon)),
                 len(moves) if moves is not None else None,
                 read(f"party.{i}.damaging", lambda: sum(
-                    tables.move_data(m.move_id).power > 0 for m in moves)),
+                    move_power(m.move_id) > 0 for m in moves)),
             ])
         result["party"] = {"columns": ("species", "level", "hp_pct", "types", "moves", "damaging"),
                            "members": members}

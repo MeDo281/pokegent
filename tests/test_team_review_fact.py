@@ -122,3 +122,14 @@ def test_pc_frames_carry_same_fact_without_changing_actions(menu, monkeypatch):
     after = build_pc.pc_main(ctx, snap, verdict, options)
     assert before.options == after.options
     assert before.state_fingerprint == after.state_fingerprint
+
+
+def test_damaging_count_works_with_rom_tables_that_only_expose_move():
+    from pokegent.actions.team_review import team_review
+
+    tables = N(species=lambda s: N(name=f"Species{s}", types=(1, 1), growth_rate=0),
+               species_name=lambda s: f"Species{s}", type_name=lambda t: "Normal",
+               move=lambda m: N(power=40 if m == 1 else 0))
+    review = team_review(_ctx(members=2), tables)
+    assert review["party"]["members"][0][-1] == 1
+    assert "party.0.damaging" not in review["unknown"]
