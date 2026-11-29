@@ -59,7 +59,7 @@ def test_actual_reachable_sign_and_blocked_controls(monkeypatch):
     frame = DecisionFrame(run_id='invented', decision_id='decision-invented-0123456789',
         snapshot_seq=1,
         scene_id='field.free', scene_confidence=1, state_fingerprint=draft.state_fingerprint,
-        options=draft.options, context=draft.context)
+        options=tuple(o for o in draft.options if o.chooseable), context=draft.context)
     assert_payload_clean(to_system_one_payload(frame), frame)
     assert not evaluate_probe(verdict.resolved.probes[0], snap)  # arrival is not proof
     assert evaluate_probe(verdict.resolved.probes[0], snapshot(flag=True))

@@ -1978,8 +1978,9 @@ class FieldBuilder:
                     verb="DISMOUNT_BICYCLE",
                 )
             ]
-        if goal is None or goal == here or not state.identity.biking_allowed:
-            return []
+        if (goal is None or goal == here or not state.identity.biking_allowed
+                or state.player.surfing):
+            return []  # surfing: bike.options carries the UNAVAILABLE bike_on diagnostic
         registered = snapshot.registered_item
         if registered == bike.BICYCLE_ITEM_ID:
             action = "Press SELECT to ride the registered Bicycle."

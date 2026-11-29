@@ -51,3 +51,14 @@ def test_bike_choices_require_effective_mode_change(allowed, surfing, biking, wa
         assert offered[0].legality == Legality.UNAVAILABLE
         assert offered[0].facts["reason"].startswith("no_effect")
         assert not bike.option_allowed(snap, state, mounting=True, serves=True)
+
+
+def test_catalog_bike_on_is_not_offered_while_surfing():
+    state = _state()
+    state = state.model_copy(update={
+        "player": state.player.model_copy(update={"surfing": True}),
+    })
+    snap = SimpleNamespace(usable=True, registered_item=360,
+        bag=(SimpleNamespace(items=(SimpleNamespace(item_id=360, quantity=1),)),))
+    resolved = SimpleNamespace(target=SimpleNamespace(map_key=(1, 1)))
+    assert FieldBuilder._bike_options(snap, state, resolved) == []
