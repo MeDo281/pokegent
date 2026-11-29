@@ -123,6 +123,21 @@ def _first_step(state, plans):
 AROUND = ((3, 10), (5, 10), (4, 9), (4, 11))
 
 
+@pytest.mark.parametrize("player, walks", [((2, 10), (1, 0)), ((3, 10), (0, 0))])
+def test_multi_push_plan_bills_only_walks_between_pushes(player, walks):
+    """A push leaves the player on src, so the next eastward push needs no walk."""
+    state = _state(player=player)
+    plan = BoulderPlans().world(state).solve(GOAL)
+    assert isinstance(plan, Plan)
+    assert [(p.src, p.dst, p.stand) for p in plan.pushes] == [
+        ((4, 10), (5, 10), (3, 10)),
+        ((5, 10), (6, 10), (4, 10)),
+    ]
+    assert tuple(p.walk for p in plan.pushes) == walks
+    assert plan.walk == sum(walks)
+    assert plan.cost == sum(walks) + 2
+
+
 def _changed(name):
     """Same map, boulder positions, mask, region distance and exits; different static geometry.
 

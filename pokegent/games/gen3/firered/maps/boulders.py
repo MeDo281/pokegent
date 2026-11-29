@@ -6,7 +6,7 @@ data (``references/boulders.yaml``) and never touches the emulator. The model is
 real game was
 measured to follow (``the runtime contracts`` section 11):
 
-* a **push** moves one boulder one tile; the player ends on the tile it pushed from (``stand``)
+* a **push** moves one boulder one tile; the player ends on the boulder's former tile (``src``)
 and must
   walk to the next push tile. The far tile must be free by ``boulder_push_check`` (the rule
   ``predict_step``
@@ -517,7 +517,8 @@ class BoulderWorld:
                 ng = g + walk + 1
                 counter += 1
                 heapq.heappush(
-                    heap, (ng + h(new_pos), ng, counter, new_pos, new_mask, stand, (*trail, step))
+                    heap, (ng + h(new_pos), ng, counter, new_pos, new_mask,
+                           (x, y, stand[2]), (*trail, step))
                 )
         return NoPlan(goal, "unsolvable", expanded)
 
@@ -623,7 +624,7 @@ class BoulderWorld:
                     states += sub.states
                     if not isinstance(sub, Plan):
                         continue
-                    pos2, msk2, node2 = self._apply(pos, msk, sub)
+                    pos2, msk2, node2 = self._apply(pos, msk, sub, node)
                     nxt.append(((*trail, *sub.pushes), pos2, msk2, node2 or node))
             if best is not None:
                 return self._with_unlocks(best, positions, mask, start)
@@ -635,20 +636,27 @@ class BoulderWorld:
     def _opened(self, mask: int) -> set[Tile]:
         return {s.tile for i, s in enumerate(self.switches) if mask >> i & 1}
 
-    def _apply(self, positions, mask, plan: Plan):
+    def _apply(self, positions, mask, plan: Plan, start: Node | None = None):
         """Final (positions, mask, player node) after a plan."""
         pos = list(positions)
         msk = mask
         node = None
+        walker = start
         for push in plan.pushes:
             i = self.ids.index(push.boulder)
+            # The player walks to the stand tile first, and walking can change its elevation.
+            stand = None
+            if walker is not None:
+                region = self.region(msk, tuple(pos), walker)
+                stand = self._stand_node(region, push.stand, self.elev[i])
             if push.effect == "fall":
                 pos[i] = -(1 + (self.holes.index(push.dst) if push.dst in self.holes else 0))
             else:
                 pos[i] = self.code(push.dst)
             if push.effect == "switch":
                 msk = self._opened_after(msk, push.dst)
-            node = (push.stand[0], push.stand[1], self._elev_at(push.stand))
+            elev = stand[2] if stand is not None else self._elev_at(push.stand)
+            node = walker = (push.src[0], push.src[1], elev)
         return tuple(pos), msk, node
 
     def _elev_at(self, tile: Tile) -> int:
@@ -690,13 +698,14 @@ class BoulderWorld:
                 counter += 1
                 heapq.heappush(
                     heap,
-                    (g + region.dist[stand] + 1, counter, new_pos, new_mask, stand, (*trail, step)),
+                    (g + region.dist[stand] + 1, counter, new_pos, new_mask,
+                     (x, y, stand[2]), (*trail, step)),
                 )
         return NoPlan(goal, "unsolvable", expanded)
 
     def _with_unlocks(self, plan: Plan, positions, mask, start) -> Plan:
         before = self.exits_reachable(positions, mask, start)
-        pos2, msk2, node2 = self._apply(positions, mask, plan)
+        pos2, msk2, node2 = self._apply(positions, mask, plan, start)
         after = self.exits_reachable(pos2, msk2, node2 or start) if plan.pushes else before
         return Plan(plan.goal, plan.pushes, plan.walk, plan.states, plan.opens, plan.drops,
                     tuple(sorted(after - before)))  # fmt: skip
@@ -745,7 +754,7 @@ class BoulderWorld:
             pos = pos[:i] + (code,) + pos[i + 1 :]
             if effect == "switch":
                 mask = self._opened_after(mask, dst)
-            node = stand
+            node = (x, y, stand[2])
         return True, len(pushes), ""
 
 
