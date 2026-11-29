@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from pokegent.actions._exec.contracts import ActionContract
@@ -9,6 +10,7 @@ from pokegent.actions.menu.system_flow import foreign as F
 from pokegent.actions.menu.system_flow import refs as R
 from pokegent.actions.menu.system_flow.evidence import Verdict
 from pokegent.actions.menu.system_flow.policy import SystemFlowOptions
+from pokegent.actions.team_review import team_review
 from pokegent.games.gen3.mechanics.team_planning import _mon_level
 from pokegent.options.models import Legality, Option, Risk, fingerprint
 from pokegent.options.registry import BuildContext, FrameDraft
@@ -591,6 +593,16 @@ def _player_pc(snapshot: Any, phase: str, options: SystemFlowOptions) -> FrameDr
 
 
 def pc_main(
+    ctx: BuildContext, snapshot, verdict: Verdict, options: SystemFlowOptions
+) -> FrameDraft:
+    draft = _pc_main(ctx, snapshot, verdict, options)
+    if verdict.evidence.get("menu") in {"pc_menu", "pc_storage"}:
+        draft = replace(draft, context={**draft.context, "team_review":
+                        team_review(replace(ctx, snapshot=snapshot), options.game_tables())})
+    return draft
+
+
+def _pc_main(
     ctx: BuildContext, snapshot, verdict: Verdict, options: SystemFlowOptions
 ) -> FrameDraft:
     menu = str(verdict.evidence.get("menu"))

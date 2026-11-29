@@ -775,6 +775,8 @@ class ExternalDecider:
                 story_facts=frame.context.get("story_facts") if frame is not None else None,
             )
             if frame is not None:
+                if "team_review" in frame.context:
+                    briefing["team_review"] = frame.context["team_review"]
                 keys = briefing.get("keys")
                 readable = {key: value for key, value in briefing.items() if key != "keys"}
                 readable = sanitize_internal_text(readable, frame)

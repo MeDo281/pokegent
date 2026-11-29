@@ -52,6 +52,7 @@ from pokegent.actions.field.surf.rules import surf_capability
 from pokegent.actions.field.surf.targets import movement_tiles
 from pokegent.actions.items import ItemCatalog, ItemOptionBuilder
 from pokegent.actions.menu.start_party.builder import _training_targets
+from pokegent.actions.team_review import team_review
 from pokegent.games.gen3 import mechanics_ids as I
 from pokegent.games.gen3.firered.maps import map_constants as K
 from pokegent.games.gen3.firered.maps.map_boulders import puzzles
@@ -974,6 +975,8 @@ class FieldBuilder:
             context["league_readiness"] = readiness
         if advice := heal_advice(snap, self.tables):
             context["heal_advice"] = advice
+        if ident.identity_verified and ident.name and "_PokemonCenter_" in ident.name:
+            context["team_review"] = team_review(ctx, self.tables)
         failed = [
             f"a field action ({r['error_code']})"
             for r in ctx.recent_failed
