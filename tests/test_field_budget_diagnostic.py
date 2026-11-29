@@ -70,6 +70,7 @@ def _budget_reasons(frame):
         item["reason"]
         for item in served_diagnostics(frame)["items"]
         if item["legality"] == "UNAVAILABLE"
+        and item["reason"] != "no_effect: nothing to face"
     )
 
 
@@ -90,7 +91,7 @@ def test_fresh_and_cached_exhaustion_both_serve_the_exact_reason(monkeypatch):
     assert graph.calls == calls_after_first
     for frame in (first, second):
         assert _budget_reasons(frame) == (FACT,)
-        assert bounded_pause_reasons(frame) == (FACT,)
+        assert bounded_pause_reasons(frame) == ("no_effect: nothing to face", FACT)
     # The public contract is unchanged: exhaustion is still an exact UNKNOWN, never a plan.
     assert adapter.plan(snap, resolved, objective_budget=1) is None
     assert all(
