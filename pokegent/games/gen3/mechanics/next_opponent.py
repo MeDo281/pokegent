@@ -49,6 +49,8 @@ def next_opponent(snapshot: Any, trainer_table: Any, tables: Any) -> dict[str, A
         if missing is not None:
             name, trainer_id = GYM_TRAINERS[missing - 1]
         else:
+            if snapshot.flags.is_set(C.FLAG_LEAGUE_REMATCH):
+                return {"unknown": "League rematch roster unverified"}
             unbeaten = next((i for i, flag in enumerate(E4_FLAGS)
                              if not snapshot.flags.is_set(flag)), None)
             if unbeaten is None:

@@ -45,6 +45,8 @@ FLAG_DEFEATED_BRUNO = 0x4B9
 FLAG_DEFEATED_AGATHA = 0x4BA
 FLAG_DEFEATED_LANCE = 0x4BB
 FLAG_DEFEATED_CHAMP = 0x4BC
+# Set after the first Hall of Fame: the League scripts then use rematch rosters (735..738).
+FLAG_LEAGUE_REMATCH = 0x844
 # include/constants/trainers.h
 TRAINER_CLASS_LEADER = 84
 TRAINER_CLASS_ELITE_FOUR = 87

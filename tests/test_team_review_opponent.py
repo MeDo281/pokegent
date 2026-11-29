@@ -159,3 +159,8 @@ def test_local_rom_leader_bindings():
         assert actual_id == trainer_id and class_name.upper() == "LEADER"
         assert actual_name.replace(".", "").upper() == name.replace(".", "").upper()
         assert 1 <= len(table.party(trainer_id).members) <= 6
+
+
+def test_league_rematch_flag_is_unknown_not_first_challenge_roster():
+    result = review_module.next_opponent(snapshot(flags=(0x844,)), Trainers(), _tables())
+    assert result == {"unknown": "League rematch roster unverified"}
