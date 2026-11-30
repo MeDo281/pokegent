@@ -705,6 +705,11 @@ profiles:
         address: 0x080568C4
         source: "earlier AIMD Labs runtime reference: live pokemon-agent b49c8d9 firered/symbols.py CB2_RETURN_TO_FIELD_CONTINUE_SCRIPT (claims pret pokefirered.sym 338ec9d95); decomp: void CB2_ReturnToFieldContinueScript (src/overworld.c)"
         verified_by: []
+      CB2_ReturnToFieldContinueScriptPlayMapMusic:
+        address: 0x080568E0
+        source: "read-only local pret symbol map: evidence/give-274-p0/sym/pokefirered.sym, 080568e0 g 0000001c CB2_ReturnToFieldContinueScriptPlayMapMusic; decomp: void CB2_ReturnToFieldContinueScriptPlayMapMusic (src/overworld.c)"
+        verified_by:
+          - "live_run: live-0373 seq 1272, one frame of this callback between battle.message (Zapdos script battle end) and field.map_transition"
       CB2_ContinueSavedGame:
         address: 0x08056938
         source: "earlier AIMD Labs runtime reference: live pokemon-agent b49c8d9 firered/symbols.py CB2_CONTINUE_SAVED_GAME (claims pret pokefirered.sym 338ec9d95); decomp: void CB2_ContinueSavedGame (src/overworld.c)"

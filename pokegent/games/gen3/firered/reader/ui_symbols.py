@@ -324,6 +324,7 @@ CALLBACK2_KINDS: dict[str, str] = {
     "CB2_ReturnToFieldLocal": "map_load",
     "CB2_ReturnToFieldWithOpenMenu": "map_load",
     "CB2_ReturnToFieldContinueScript": "map_load",
+    "CB2_ReturnToFieldContinueScriptPlayMapMusic": "map_load",
     "CB2_ContinueSavedGame": "map_load",
     "CB2_WhiteOut": "map_load",
     "CB2_BattleMain": "battle",
