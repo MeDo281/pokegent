@@ -318,6 +318,10 @@ class PayloadLeakError(ValueError):
 
 def criterion_text(option: Option, *, repetition: str | None = None) -> str:
     """Concise English description of one option as the model sees it."""
+    count = option.facts.get("ineffective_count")
+    if option.facts.get("ineffective") is True and type(count) is int and count > 0:
+        evidence = f"This option did nothing {count} times"
+        repetition = f"{evidence}. {repetition}" if repetition else evidence
     adapter = render_adapter_choice(
         label=option.label,
         facts=option.facts,

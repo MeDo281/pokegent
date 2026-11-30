@@ -12,6 +12,13 @@ from collections import Counter, deque
 from collections.abc import Mapping
 from typing import Any
 
+INEFFECTIVE_OPTION_LIMIT = 3
+
+
+def ineffective_eligible(scene_id: str | None) -> bool:
+    """Field frames only: dialogs, menus and battles advance without a world change."""
+    return bool(scene_id) and scene_id.startswith("field.")
+
 
 class ProgressMonitor:
     """Measure semantic progress across action-bearing field decisions.
@@ -80,6 +87,32 @@ class ProgressMonitor:
         self._hop_map_key: tuple[int, int] | None = None
         self._repeat_window: deque[str] = deque(maxlen=24)
         self._repeat_key: Any = None
+        self._option_signature: str | None = None
+        self._applied_option: tuple[str, str] | None = None
+        self._ineffective_counts: Counter[str] = Counter()
+        self._ineffective_reported: set[str] = set()
+
+    def note_applied_option(self, option_id: str, signature: str) -> None:
+        """Compare an applied option's starting state with the next observation."""
+        self._applied_option = (option_id, signature)
+
+    def ineffective_options(
+        self, signature: str | None,
+    ) -> tuple[dict[str, int], dict[str, int]]:
+        """Current advisory counts and first threshold crossings in this run."""
+        if signature is None or signature != self._option_signature:
+            self._ineffective_counts.clear()
+            self._option_signature = signature
+        pending = self._applied_option
+        self._applied_option = None
+        if pending is not None and signature is not None and pending[1] == signature:
+            self._ineffective_counts[pending[0]] += 1
+        counts = {oid: count for oid, count in self._ineffective_counts.items()
+                  if count >= INEFFECTIVE_OPTION_LIMIT}
+        fresh = {oid: count for oid, count in counts.items()
+                 if oid not in self._ineffective_reported}
+        self._ineffective_reported.update(fresh)
+        return counts, fresh
 
     def repeat_fact(self, snapshot: Any, goal_key: Any) -> dict[str, Any] | None:
         """Advisory repetition evidence; movement and UI changes do not retire it."""
