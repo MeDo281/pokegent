@@ -140,6 +140,14 @@ def test_long_credits_chunk_is_progress_without_failure_or_stall():
     assert not events.of_type(EventType.PROGRESS_STUCK)
 
 
+def test_frozen_credits_chunks_stop_counting_as_progress_after_the_cap():
+    _, _, executor, runner, events = runtime(reset_at=10000000)
+    executor.credits_wait_cap = 8000  # two 4064-frame chunks, then a real timeout
+    runner.config = RunnerConfig(max_steps=6, no_progress_limit=10)
+    runner.run()
+    assert events.of_type(EventType.ACTION_FAILED)
+
+
 @pytest.mark.parametrize(("clear", "previous", "pointer", "stuck"), [
     (True, R.CREDITS, 0, False), (False, R.CREDITS, 0, False),
     (True, "field.free", 0, False), (True, R.CREDITS, 4, False),

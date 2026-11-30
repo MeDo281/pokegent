@@ -236,6 +236,9 @@ class Executor:
         self._clear_interrupt = clear_interrupt
         self._macro_started = macro_started
         self._macro_finished = macro_finished
+        # Credits last ~15k frames; past this total a frozen credits scene is a real stall.
+        self.credits_wait_cap = 40000
+        self._credits_waited = 0
         self.frames_advanced = 0  # total frames this executor ran (inputs + waits + settles)
         self.last_emulator_frame: int | None = None
         if perceiver is not None:
@@ -741,9 +744,11 @@ class Executor:
                                 and outcome.error_code is ErrorCode.E_WAIT_TIMEOUT_FRAMES
                                 and outcome.last is not None
                                 and outcome.last.scene.scene_id == "system.credits"
-                                and readable(outcome.last.snapshot, outcome.last.scene)):
+                                and readable(outcome.last.snapshot, outcome.last.scene)
+                                and self._credits_waited < self.credits_wait_cap):
                             # A full zero-input credits chunk is expected progress. Incremental
                             # polling may skip unchanged observations used by the phase macro.
+                            self._credits_waited += outcome.frames
                             last_obs = outcome.last
                             break
                         raise _Stop(
