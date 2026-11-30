@@ -754,8 +754,13 @@ class FieldBuilder:
             target_search = (
                 local_search if target.kind == "tile" and target.at in local_tiles else search
             )
-            options.append(self._option(ctx, state, target, nav, target_search, relaxed,
-                                        signature, objective, resolved))  # fmt: skip
+            option = self._option(ctx, state, target, nav, target_search, relaxed,
+                                  signature, objective, resolved)  # fmt: skip
+            if target.kind == "tile" and target.at in local_tiles:
+                option = option.model_copy(update={
+                    "executor_args": {**option.executor_args, "ordinary_land": True},
+                })
+            options.append(option)
         options += self._coord_trigger_options(
             ctx, state, nav, search, signature, objective, resolved, navigation_plan
         )
