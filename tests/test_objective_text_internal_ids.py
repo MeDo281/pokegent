@@ -38,14 +38,21 @@ def test_propose_accepts_plain_words(tmp_path):
     assert store.propose(_payload("Two final summit boulders block the roost.")).accepted
 
 
-def test_loading_an_old_file_sanitises_instead_of_leaking(tmp_path):
+def test_loading_an_old_file_keeps_the_stored_text_but_never_shows_the_id(tmp_path):
     path = tmp_path / "objective.json"
     path.write_text(json.dumps(_payload(BAD)))
     current = ObjectiveStore(path).current()
     assert current is not None
-    assert "strength:" not in current.rationale
-    assert "strength:" not in current.text() if hasattr(current, "text") else True
+    # The stored value is untouched (history equality on restart, 600-char limit)...
+    assert current.rationale == BAD
+    # ...but everything the player can read is clean.
+    assert "strength:" not in current.summary()
+    assert "strength:" not in current.safe_rationale()
 
 
-def test_model_sanitises_rationale():
-    assert "warp:1:2:3" not in Objective.model_validate(_payload("go via warp:1:2:3 now")).rationale
+def test_safe_rationale_never_breaks_the_stored_length_limit():
+    long = "strength:2 " * 54  # 594 chars, valid as stored
+    obj = Objective.model_validate(_payload(long))
+    assert obj.rationale == long
+    Objective.model_validate(obj.model_dump(mode="json"))
+    assert "strength:" not in obj.safe_rationale()

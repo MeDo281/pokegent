@@ -278,12 +278,6 @@ class Objective(_Frozen):
     #: ISO-8601 UTC instant after which the objective no longer applies (the game goes goal-less)
     expires_at: datetime | None = None
 
-    @field_validator("rationale", mode="after")
-    @classmethod
-    def _sanitize_internal_ids(cls, value: str) -> str:
-        """Loading an old file must never stop the player: replace internal ids with plain words."""
-        return INTERNAL_ID_RE.sub("the matching option", value)
-
     @model_validator(mode="before")
     @classmethod
     def _reject_removed_phase3_fields(cls, value: object) -> object:
@@ -340,6 +334,11 @@ class Objective(_Frozen):
         """The id builders and frames carry (``BuildContext.goal_id``): the semantic id only."""
         return self.objective_id
 
+    def safe_rationale(self) -> str:
+        """The rationale as the player may see it: internal ids replaced by plain words. The stored
+        value stays untouched (history equality, length limit)."""
+        return INTERNAL_ID_RE.sub("the matching option", self.rationale)
+
     def summary(self) -> str:
         """One English line for the model-visible context (never contains ids or pointers)."""
         t = self.target
@@ -374,7 +373,7 @@ class Objective(_Frozen):
         if self.kind != "hold" and where:
             text += " " + ", ".join(where)
         if self.rationale:
-            text += f". Why: {self.rationale}"
+            text += f". Why: {self.safe_rationale()}"
         return text
 
 
