@@ -922,7 +922,11 @@ class WorldAdapter:
             ):
                 continue
             cmds = _commands(self.rom, obj.script_ptr)
-            if any(cmd.name == "dowildbattle" for cmd in cmds) and any(
+            # Legendaries (Zapdos) use special StartLegendaryBattle (312); others dowildbattle.
+            if any(
+                cmd.name == "dowildbattle" or (cmd.name == "special" and cmd.u16() == 312)
+                for cmd in cmds
+            ) and any(
                 cmd.name == "setwildbattle" and cmd.u16() == species for cmd in cmds
             ):
                 return obj.local_id

@@ -171,7 +171,7 @@ def serves_goal(
             and resolved.navigation_target is not None
             and resolved.navigation_target.species is not None
             and resolved.navigation_target.npc is not None
-            and kind == "npc"
+            and kind in {"npc", "item"}
             and target.get("local_id") == resolved.navigation_target.npc
         ):
             return True
