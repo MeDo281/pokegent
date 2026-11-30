@@ -58,6 +58,21 @@ def resolve_collect_navigation(snapshot, resolved: ResolvedObjective | None, wor
     )
     if dex_probe is not None:
         species = dex_probe.species
+    state = getattr(snapshot, "map", None)
+    if (
+        species is not None
+        and resolved.objective.kind in {"collect", "dex"}
+        and state is not None
+        and resolved.target.map_key in (None, (state.identity.group, state.identity.number))
+        and hasattr(world, "static_encounter_object")
+    ):
+        local_id = world.static_encounter_object(snapshot, species)
+        if local_id is not None:
+            target = ResolvedTarget(
+                group=state.identity.group, number=state.identity.number,
+                map_name=state.identity.name, npc=local_id, species=species,
+            )
+            return replace(resolved, navigation_target=target, navigation_reason=None), ()
     static_source = _STATIC_SOURCES.get(species) if species is not None else None
     if static_source is not None and species in _STATIC_ALTERNATES:
         remaining = [
