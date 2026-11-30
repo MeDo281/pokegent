@@ -263,6 +263,8 @@ def test_far_option_uses_safe_detour_instead_of_shorter_unknown_path():
     state = _with_block(state, 3, 2, 0x1001, attributes=((0, 0), (1, 0x3F)))
     north = next(o for o in _tile_options(_frame(state)) if o.id == "tile:4:0")
     assert north.executor_args == {"x": 4, "y": 0, "ordinary_land": True}
+    with pytest.raises(TypeError):
+        north.executor_args["ordinary_land"] = False
     assert north.facts["steps"] == 6
     assert north.facts["script_tiles"] == 0
     nav = Navigator(state)

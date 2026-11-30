@@ -53,6 +53,7 @@ from pokegent.actions.field.surf.targets import movement_tiles
 from pokegent.actions.items import ItemCatalog, ItemOptionBuilder
 from pokegent.actions.menu.start_party.builder import _training_targets
 from pokegent.actions.team_review import team_review
+from pokegent.frozen import FrozenDict
 from pokegent.games.gen3 import mechanics_ids as I
 from pokegent.games.gen3.firered.maps import map_constants as K
 from pokegent.games.gen3.firered.maps.map_boulders import puzzles
@@ -758,7 +759,7 @@ class FieldBuilder:
                                   signature, objective, resolved)  # fmt: skip
             if target.kind == "tile" and target.at in local_tiles:
                 option = option.model_copy(update={
-                    "executor_args": {**option.executor_args, "ordinary_land": True},
+                    "executor_args": FrozenDict({**option.executor_args, "ordinary_land": True}),
                 })
             options.append(option)
         options += self._coord_trigger_options(
