@@ -910,6 +910,24 @@ class WorldAdapter:
             items, npcs, marts, self._dex(snapshot, state), self.party_need(snapshot), party_facts
         )
 
+    def static_encounter_object(self, snapshot: StateSnapshot, species: int) -> int | None:
+        """A visible current-map object whose bounded script scan starts this wild battle."""
+        state = snapshot.map
+        if not snapshot.usable or state is None:
+            return None
+        for obj in state.objects:
+            if (
+                (obj.hidden_flag_id and obj.hidden_flag_set is not False)
+                or (obj.live is not None and obj.live.invisible)
+            ):
+                continue
+            cmds = _commands(self.rom, obj.script_ptr)
+            if any(cmd.name == "dowildbattle" for cmd in cmds) and any(
+                cmd.name == "setwildbattle" and cmd.u16() == species for cmd in cmds
+            ):
+                return obj.local_id
+        return None
+
     def collect_sources(self, snapshot: StateSnapshot, item_id: int) -> tuple[CollectSource, ...]:
         """Return every ROM-script source for ``item_id`` not already used in RAM."""
         rows = self._collect_sources_for(item_id)

@@ -165,6 +165,16 @@ def serves_goal(
     # string makes a valid clerk look unrelated on maps that expose the native shop flow.
     t = resolved.target if resolved is not None else obj.target
     if here == goal_map:
+        if (
+            obj.kind in {"collect", "dex"}
+            and resolved is not None
+            and resolved.navigation_target is not None
+            and resolved.navigation_target.species is not None
+            and resolved.navigation_target.npc is not None
+            and kind == "npc"
+            and target.get("local_id") == resolved.navigation_target.npc
+        ):
+            return True
         if obj.kind == "reach":
             if t.warp is not None:
                 return kind == "warp" and target.get("index") == t.warp
