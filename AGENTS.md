@@ -6,3 +6,5 @@ Use synthetic tests, preserve fail-closed legality, and keep private inputs and 
 outside the repository. Every PR requires maintainer review. Maintainers, including the owner
 maintainer apps aimd-pg-lead and aimd-carlos, merge after an independent exact-head review and
 green CI. Contributor or third-party bots never merge.
+
+Hotfix for a live blocker: see [docs/hotfix-guide.md](docs/hotfix-guide.md).
