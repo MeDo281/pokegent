@@ -66,13 +66,13 @@ MAX_EXIT_PUSHES = 8  # pushes in one blind exit plan (Mt Ember Exterior needs 6)
 
 Node = tuple[int, int, int]
 Tile = tuple[int, int]
-GoalKind = Literal["switch", "hole", "warp", "edge"]
+GoalKind = Literal["switch", "hole", "warp", "edge", "reach"]
 
 
 @dataclass(frozen=True, order=True)
 class Goal:
-    kind: str  # switch | hole | warp | edge
-    key: tuple  # (x, y) | (x, y) | (warp index,) | (direction,)
+    kind: str  # switch | hole | warp | edge | reach
+    key: tuple  # (x, y) | (x, y) | (warp index,) | (direction,) | (x, y) to reach or stand beside
 
     @property
     def goal_id(self) -> str:
@@ -445,7 +445,7 @@ class BoulderWorld:
     def _solve(
         self, goal: Goal, positions, mask: int, start: Node, max_states: int, compose: bool
     ) -> Result:
-        if goal.kind in ("warp", "edge"):
+        if goal.kind in ("warp", "edge", "reach"):
             return self._solve_exit(goal, positions, mask, start)
         target: Tile = goal.key  # type: ignore[assignment]
         if goal.kind == "switch":
@@ -560,6 +560,10 @@ class BoulderWorld:
         return {f"warp:{w}" for w in r.warps} | {f"edge:{e}" for e in r.edges}
 
     def _reach_goal(self, goal: Goal):
+        if goal.kind == "reach":
+            x, y = goal.key
+            tiles = ((x, y), (x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1))
+            return lambda r: any(r.at(t) for t in tiles)
         want = goal.key[0]
         if goal.kind == "warp":
             return lambda r: want in r.warps
