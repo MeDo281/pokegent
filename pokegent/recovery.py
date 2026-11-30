@@ -15,6 +15,11 @@ from typing import Any
 INEFFECTIVE_OPTION_LIMIT = 3
 
 
+def ineffective_eligible(scene_id: str | None) -> bool:
+    """Field frames only: dialogs, menus and battles advance without a world change."""
+    return bool(scene_id) and scene_id.startswith("field.")
+
+
 class ProgressMonitor:
     """Measure semantic progress across action-bearing field decisions.
 

@@ -143,3 +143,20 @@ def test_field_move_payload_shows_plain_word_evidence(harness):
     payload = to_system_one_payload(frame)
     assert "did nothing 3 times" in payload["criteria"]["fly:DemoTown"]
     assert "private_destination" not in payload["criteria"]["fly:DemoTown"]
+
+
+SCENES = ["dialog.text", "menu.start", "battle.main", "shop.buy", None, ""]
+
+
+@pytest.mark.parametrize("scene", SCENES)
+def test_only_field_scenes_are_eligible(scene):
+    """Dialog, menu and battle advances never leave the world signature: not flagged (#479)."""
+    from pokegent.recovery import ineffective_eligible
+
+    assert ineffective_eligible(scene) is False
+
+
+def test_field_scenes_are_eligible():
+    from pokegent.recovery import ineffective_eligible
+
+    assert ineffective_eligible("field.free") is True

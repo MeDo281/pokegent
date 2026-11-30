@@ -83,6 +83,7 @@ from pokegent.pipeline import (
 )
 from pokegent.recovery import (
     ProgressMonitor,
+    ineffective_eligible,
     semantic_progress_signature,
 )
 from pokegent.state.catalog import SceneCatalog
@@ -768,9 +769,10 @@ class Runner:
             context = freeze({**perception.frame.context, "repeat_without_progress": fact})
             perception = replace(perception, frame=perception.frame.model_copy(
                 update={"context": context}))
+        on_field = perception.frame is not None and ineffective_eligible(perception.frame.scene_id)
         counts, fresh = self._progress.ineffective_options(
             semantic_progress_signature(perception.snapshot, perception.frame)
-            if perception.snapshot.usable else None
+            if perception.snapshot.usable and on_field else None
         )
         for option_id, count in fresh.items():
             position = self._player_position(perception.snapshot)
@@ -2218,7 +2220,8 @@ class Runner:
         if self.executor.last_emulator_frame is not None:
             self._frame_no = self.executor.last_emulator_frame
         option = frame.get(option_id)
-        if result.status is ActionStatus.APPLIED and option_signature is not None:
+        if (result.status is ActionStatus.APPLIED and option_signature is not None
+                and ineffective_eligible(frame.scene_id)):
             self._progress.note_applied_option(option_id, option_signature)
         if self._progress_tracks_scene(frame.scene_id) or self._hybrid_no_progress_active:
             self._progress.note_decision(
