@@ -56,3 +56,23 @@ def test_safe_rationale_never_breaks_the_stored_length_limit():
     assert obj.rationale == long
     Objective.model_validate(obj.model_dump(mode="json"))
     assert "strength:" not in obj.safe_rationale()
+
+
+def test_restart_with_a_legacy_accepted_history_entry_keeps_the_objective(tmp_path):
+    """The stored text is never rewritten: a restart still matches its history entry (#476)."""
+    path = tmp_path / "objective.json"
+    store = ObjectiveStore(path)
+    assert store.propose(_payload("Plain words for now.")).accepted
+    legacy = BAD  # an older release accepted this text and logged it
+    path.write_text(json.dumps(_payload(legacy)))
+    history = path.with_name(path.name + ".history.jsonl")
+    rows = [json.loads(line) for line in history.read_text().splitlines()]
+    for row in rows:
+        if isinstance(row.get("objective"), dict):
+            row["objective"]["rationale"] = legacy
+    history.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+    reopened = ObjectiveStore(path).current()
+    assert reopened is not None
+    assert reopened.objective_id == "roost"
+    assert "strength:" not in reopened.summary()
