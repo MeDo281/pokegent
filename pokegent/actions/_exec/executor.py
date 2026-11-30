@@ -236,6 +236,9 @@ class Executor:
         self._clear_interrupt = clear_interrupt
         self._macro_started = macro_started
         self._macro_finished = macro_finished
+        # Credits last ~15k frames; past this total a frozen credits scene is a real stall.
+        self.credits_wait_cap = 40000
+        self._credits_waited = 0
         self.frames_advanced = 0  # total frames this executor ran (inputs + waits + settles)
         self.last_emulator_frame: int | None = None
         if perceiver is not None:
@@ -479,6 +482,11 @@ class Executor:
         rejection = self._revalidate(frame, option_id, fresh)
         if rejection is not None:
             code, reason = rejection
+            if (code is ErrorCode.E_SNAPSHOT_INVALID and frame.scene_id == "system.credits"
+                    and frame.context.get("game_clear") is True
+                    and evidence_endgame.null_save_reset(fresh.snapshot)):
+                # No input: the runner's bounded credits recovery owns the next perception.
+                code, reason = ErrorCode.E_SCENE_CHANGED, "post-credits reset started"
             return ActionResult.rejected(code, reason, **base)
 
         ctx = StepContext(
@@ -648,6 +656,11 @@ class Executor:
             contract is not None
             and any(expected.kind == "map_changed" for expected in contract.expected)
         )
+        cleared_credits_wait = (
+            spec.ref == "system_flow.wait_phase"
+            and ctx.frame.scene_id == "system.credits"
+            and ctx.option.facts.get("game_clear") is True
+        )
         inputs = 0
         input_limit = spec.max_inputs(ctx) if callable(spec.max_inputs) else spec.max_inputs
         if input_limit < 1:
@@ -727,6 +740,17 @@ class Executor:
                     if outcome.frames:
                         trace.append(InputStep(kind="advance", frames=outcome.frames))
                     if not outcome.satisfied:
+                        if (cleared_credits_wait
+                                and outcome.error_code is ErrorCode.E_WAIT_TIMEOUT_FRAMES
+                                and outcome.last is not None
+                                and outcome.last.scene.scene_id == "system.credits"
+                                and readable(outcome.last.snapshot, outcome.last.scene)
+                                and self._credits_waited < self.credits_wait_cap):
+                            # A full zero-input credits chunk is expected progress. Incremental
+                            # polling may skip unchanged observations used by the phase macro.
+                            self._credits_waited += outcome.frames
+                            last_obs = outcome.last
+                            break
                         raise _Stop(
                             ActionStatus.TIMED_OUT,
                             outcome.error_code,
@@ -783,7 +807,9 @@ class Executor:
                             "game stayed busy after a step",
                         )
                 if not readable(last_obs.snapshot, last_obs.scene):
-                    if not settles_invalid_boundary:
+                    credits_reset = (cleared_credits_wait
+                                     and evidence_endgame.null_save_reset(last_obs.snapshot))
+                    if not (settles_invalid_boundary or credits_reset):
                         raise _Stop(
                             ActionStatus.INTERRUPTED,
                             ErrorCode.E_SNAPSHOT_INVALID,
