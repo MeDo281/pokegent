@@ -768,6 +768,37 @@ class Runner:
             context = freeze({**perception.frame.context, "repeat_without_progress": fact})
             perception = replace(perception, frame=perception.frame.model_copy(
                 update={"context": context}))
+        counts, fresh = self._progress.ineffective_options(
+            semantic_progress_signature(perception.snapshot, perception.frame)
+            if perception.snapshot.usable else None
+        )
+        for option_id, count in fresh.items():
+            position = self._player_position(perception.snapshot)
+            if position is None and perception.snapshot.player is not None:
+                player = perception.snapshot.player
+                position = (player.map_group, player.map_num, player.x, player.y, None)
+            self._emit(
+                EventType.OPTIONS_INEFFECTIVE,
+                scene_id=perception.scene.scene_id,
+                details={
+                    "option_id": option_id, "count": count,
+                    "map": list(position[:2]) if position is not None else None,
+                    "position": list(position[2:4]) if position is not None else None,
+                    "objective_id": None, **self._objective_ids(),
+                },
+            )
+        if counts and perception.frame is not None:
+            frame = perception.frame
+            updates = {}
+            for name in ("options", "all_options", "diagnostics"):
+                updates[name] = tuple(
+                    option.model_copy(update={"facts": freeze({
+                        **option.facts, "ineffective": True,
+                        "ineffective_count": counts[option.id],
+                    })}) if option.id in counts else option
+                    for option in getattr(frame, name)
+                )
+            perception = replace(perception, frame=frame.model_copy(update=updates))
         if perception.snapshot.emulator_frame is not None:
             self._frame_no = perception.snapshot.emulator_frame
         self._last_snapshot = perception.snapshot
@@ -2163,6 +2194,10 @@ class Runner:
         mark_autoplay = getattr(self.decider, "mark_autoplay", None)
         if source == "autoplay" and callable(mark_autoplay):
             mark_autoplay(frame, option_id, autoplay_reason or "autoplay")
+        option_signature = (
+            semantic_progress_signature(self._last_snapshot, frame)
+            if self._last_snapshot is not None and self._last_snapshot.usable else None
+        )
         try:
             # A pending external frame may have been rebuilt by the HTTP thread.  Keep the
             # objective session at that frame's revision while executor revalidation performs
@@ -2183,6 +2218,8 @@ class Runner:
         if self.executor.last_emulator_frame is not None:
             self._frame_no = self.executor.last_emulator_frame
         option = frame.get(option_id)
+        if result.status is ActionStatus.APPLIED and option_signature is not None:
+            self._progress.note_applied_option(option_id, option_signature)
         if self._progress_tracks_scene(frame.scene_id) or self._hybrid_no_progress_active:
             self._progress.note_decision(
                 verified=(

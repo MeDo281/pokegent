@@ -60,6 +60,7 @@ class EventType(str, Enum):
     SCENE_UNSUPPORTED = "scene.unsupported"
     # Battle scenes include battle_raw in private event details, never in DecisionFrame.
     OPTIONS_BUILT = "options.built"
+    OPTIONS_INEFFECTIVE = "options.ineffective"
     OPTION_REJECTED = "option.rejected"
     DECISION_SYSTEMONE_REQUESTED = "decision.systemone.requested"
     DECISION_SYSTEMONE_COMPLETED = "decision.systemone.completed"
