@@ -62,6 +62,7 @@ DIRECTIONS: tuple[Facing, ...] = ("N", "S", "W", "E")
 MAX_STATES = 4000  # expanded search states per goal
 EXIT_STATES = 400  # the blind (heuristic-free) search for "an exit becomes reachable" (few pushes)
 MAX_DEPTH = 3  # switch plans composed for one exit goal
+MAX_EXIT_PUSHES = 8  # pushes in one blind exit plan (live Mt Ember Exterior needs 6); EXIT_STATES bounds the cost
 
 Node = tuple[int, int, int]
 Tile = tuple[int, int]
@@ -692,7 +693,7 @@ class BoulderWorld:
             expanded += 1
             if expanded > EXIT_STATES:
                 return NoPlan(goal, "bound", expanded)
-            if len(trail) >= 3:
+            if len(trail) >= MAX_EXIT_PUSHES:
                 continue
             for i, d, new_code, stand, effect in self.pushes(msk, pos, region):
                 if not self._keeps_alive(pos, i, region, stand):

@@ -1,0 +1,94 @@
+"""Regression: an exit behind a boulder that needs more than three pushes is still planned.
+
+Live Mt Ember Exterior (live-0374): the way to the Summit Path warp needed six pushes along two
+boulders; the blind exit search was capped at three, so every ``boulder_plan:*`` was reported
+``unsolvable`` and the player was never offered the push.
+
+Only invented map data: no ROM layout, save, capture or generated game data is read.
+"""
+
+from pokegent.actions.field.boulder_options import BoulderPlans
+from pokegent.actions.field.boulders import Goal, Plan
+from pokegent.games.gen3.firered.maps.map_behaviors import MB
+from pokegent.games.gen3.firered.maps.map_schema import (
+    LiveObject,
+    MapGrid,
+    MapIdentity,
+    MapLayoutInfo,
+    MapObject,
+    MapState,
+    PlayerPlacement,
+    WarpInfo,
+)
+
+W = H = 16
+FLOOR = 1
+Y = 5  # the corridor row
+# corridor x=1..11 on row Y; a side pocket row Y+1 under x=1..6 lets the player pass a boulder
+# parked at x=5 only after the fifth push (boulder start x=10: pushes to 9, 8, 7, 6, 5).
+FLOORS = {(x, Y) for x in range(1, 12)} | {(x, Y + 1) for x in range(1, 7)}
+EXIT = (1, Y)
+
+
+def _boulder(x, y):
+    live = LiveObject(
+        slot=1, local_id=1, x=x, y=y, prev_x=x, prev_y=y, initial_x=x, initial_y=y,
+        facing=None, elevation=3, invisible=False, off_screen=False, moving=False, range_x=0,
+        range_y=0, map_group=1, map_number=1, graphics_id=97, movement_type=0,
+    )  # fmt: skip
+    return MapObject(
+        local_id=1, graphics_id=97, role="boulder", x=x, y=y, elevation=3, movement_type=0,
+        movement_type_name="none", range_x=0, range_y=0, trainer_type=0, trainer_range=0,
+        script_ptr=None, hidden_flag_id=0, hidden_flag_set=None, source="template+live",
+        live=live, blocks_tile=True,
+    )  # fmt: skip
+
+
+def _state():
+    blocks = [0x3FF] * ((W + 14) * (H + 14))
+    for y in range(H):
+        for x in range(W):
+            blocks[(y + 7) * (W + 14) + x + 7] = (
+                (FLOOR | (3 << 12)) if (x, y) in FLOORS else (FLOOR | (1 << 10) | (3 << 12))
+            )
+    px, py = 11, Y
+    return MapState(
+        identity=MapIdentity(
+            group=1, number=1, name="InventedPushDepth", layout_id=1, region_section_id=0,
+            map_type=0, map_type_name="cave", weather=0, cave=0, floor_num=0, battle_type=0,
+            music=0, biking_allowed=False, allow_escaping=False, allow_running=True,
+            identity_verified=True,
+        ),  # fmt: skip
+        layout=MapLayoutInfo(
+            width=W, height=H, border_width=1, border_height=1, border=(0,),
+            primary_tileset=0, secondary_tileset=0, layout_ptr=0,
+        ),  # fmt: skip
+        grid=MapGrid(
+            columns=W + 14, rows=H + 14, blocks=tuple(blocks),
+            attributes=((FLOOR, MB["MB_NORMAL"]),),
+        ),  # fmt: skip
+        player=PlayerPlacement(
+            save_x=px, save_y=py, avatar_x=px, avatar_y=py, prev_x=px, prev_y=py, x=px, y=py,
+            position_consistent=True, facing="W", elevation=3, object_event_id=0,
+            avatar_flags=0, surfing=False, underwater=False, biking=False, controllable_flag=True,
+            forced=False, moving=False, tile_transition_state=0, running_state=0,
+        ),  # fmt: skip
+        objects=(_boulder(10, Y),),
+        warps=(
+            WarpInfo(
+                index=0, x=EXIT[0], y=EXIT[1], elevation=3, dest_group=1, dest_number=2,
+                dest_name="InventedNext", dest_warp_id=0, dynamic=False,
+                tile_behavior=MB["MB_NORMAL"], tile_kind="cave_door", trigger="step",
+                trigger_direction=None,
+            ),
+        ),
+        strength_active=True,
+    )
+
+
+def test_exit_behind_a_five_push_boulder_is_planned():
+    state = _state()
+    plans = BoulderPlans()
+    result = plans.plans(state, plans.world(state), (Goal("warp", (0,)),))[Goal("warp", (0,))]
+    assert isinstance(result, Plan), result
+    assert len(result.pushes) >= 4
