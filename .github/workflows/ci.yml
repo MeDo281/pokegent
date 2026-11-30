@@ -117,12 +117,30 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Require successful checks and every test shard
         env:
           STATIC_RESULT: ${{ needs.static-checks.result }}
           TEST_RESULT: ${{ needs.tests.result }}
-        run: test "$STATIC_RESULT" = success && test "$TEST_RESULT" = success
+          GH_TOKEN: ${{ github.token }}
+          JOBS_URL: ${{ github.api_url }}/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100
+        run: |
+          test "$STATIC_RESULT" = success
+          test "$TEST_RESULT" = success
+          # A matrix can report success while a leg was cancelled: read each shard's own conclusion.
+          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$JOBS_URL" > "$RUNNER_TEMP/jobs.json"
+          python3 - <<'PY'
+          import json
+          import os
+
+          path = os.path.join(os.environ["RUNNER_TEMP"], "jobs.json")
+          jobs = {j["name"]: j["conclusion"] for j in json.load(open(path))["jobs"]}
+          missing = [f"tests ({i}/4)" for i in range(1, 5) if jobs.get(f"tests ({i}/4)") != "success"]
+          assert not missing, f"test shards without success: {missing}; seen {sorted(jobs)}"
+          PY
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
