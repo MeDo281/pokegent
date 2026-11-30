@@ -23,8 +23,8 @@ class SyntheticWorld(WorldAdapter):
 
 
 def _frame(*, species=145, hidden=False, map_key=(1, 95), script=None,
-           kind="dex", distance=0):
-    obj = _object(7, role="npc", x=2, y=3 + distance, script_ptr=0x08000100,
+           kind="dex", distance=0, role="npc"):
+    obj = _object(7, role=role, x=2, y=3 + distance, script_ptr=0x08000100,
                   hidden_flag_id=49, hidden_flag_set=hidden)
     state = _state((obj,))
     state = state.model_copy(update={"identity": state.identity.model_copy(update={
@@ -70,3 +70,22 @@ def test_static_species_follows_script_call():
 ])
 def test_unmatched_hidden_other_map_or_unproven_battle_does_not_offer_object(kwargs):
     assert all(o.id != "talk:7" for o in _frame(**kwargs).options)
+
+
+def test_legendary_special_battle_start_is_a_static_encounter():
+    # setwildbattle 145, 50, item 0; special 312 (StartLegendaryBattle); end.
+    script = b"\xb6\x91\x00\x32\x00\x00\x25\x38\x01\x02"
+    assert any(o.id == "talk:7" and o.facts.get("serves_goal") is True
+               for o in _frame(script=script).options)
+
+
+def test_unrelated_special_is_not_a_battle_start():
+    script = b"\xb6\x91\x00\x32\x00\x00\x25\x57\x01\x02"
+    assert all(o.id != "talk:7" for o in _frame(script=script).options)
+
+
+def test_item_ball_sprite_encounter_also_serves_the_goal():
+    # Electrode-style encounters use the item-ball sprite and an item:<id> option.
+    options = _frame(role="item_ball").options
+    assert any(o.id == "item:7" and o.facts.get("serves_goal") is True for o in options), [
+        (o.id, o.facts.get("serves_goal")) for o in options]
