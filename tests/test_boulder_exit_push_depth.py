@@ -7,7 +7,9 @@ boulders; the blind exit search was capped at three, so every ``boulder_plan:*``
 Only invented map data: no ROM layout, save, capture or generated game data is read.
 """
 
-from pokegent.actions.field.boulder_options import BoulderPlans
+from types import SimpleNamespace
+
+from pokegent.actions.field.boulder_options import BoulderPlans, boulder_options
 from pokegent.actions.field.boulders import Goal, Plan
 from pokegent.games.gen3.firered.maps.map_behaviors import MB
 from pokegent.games.gen3.firered.maps.map_schema import (
@@ -20,6 +22,7 @@ from pokegent.games.gen3.firered.maps.map_schema import (
     PlayerPlacement,
     WarpInfo,
 )
+from pokegent.options.models import Legality, Option
 
 W = H = 16
 FLOOR = 1
@@ -92,3 +95,31 @@ def test_exit_behind_a_five_push_boulder_is_planned():
     result = plans.plans(state, plans.world(state), (Goal("warp", (0,)),))[Goal("warp", (0,))]
     assert isinstance(result, Plan), result
     assert len(result.pushes) >= 4
+
+
+def _unsupported_tile(x, y):
+    return Option(
+        id=f"tile:{x}:{y}", label="Walk to the objective tile", description="invented",
+        legality=Legality.UNSUPPORTED,
+        facts={"target": {"kind": "tile", "map": [1, 1], "x": x, "y": y},
+               "reason": "needs_field_move"},
+    )  # fmt: skip
+
+
+def test_a_tile_behind_boulders_gets_a_reach_plan():
+    """Live Mt Ember Summit: the objective tile was cut off by boulders and no plan was offered."""
+    state = _state()
+    plans = BoulderPlans()
+    goal = Goal("reach", (2, Y))
+    result = plans.plans(state, plans.world(state), (goal,))[goal]
+    assert isinstance(result, Plan), result
+
+
+def test_boulder_options_offers_a_reach_plan_for_an_unsupported_tile():
+    state = _state()
+    snapshot = SimpleNamespace(usable=True, player=None, party=(), map=state, bag=())
+    out = boulder_options(
+        BoulderPlans(), snapshot=snapshot, state=state, options=[_unsupported_tile(2, Y)],
+        objective=None, graph=None,
+    )  # fmt: skip
+    assert [o.id for o in out if "reach" in o.id], [o.id for o in out]

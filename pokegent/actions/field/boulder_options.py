@@ -128,7 +128,10 @@ class BoulderPlans:
         return got
 
 
-def _exit_goals(options: list[Option]) -> tuple[Goal, ...]:
+Tile2 = tuple[int, int]
+
+
+def _exit_goals(options: list[Option], state: MapState) -> tuple[Goal, ...]:
     """Current warp/edge goals that may need a boulder plan.
 
     The navigation graph plans boulder edges from the live map independently of whether the
@@ -139,11 +142,25 @@ def _exit_goals(options: list[Option]) -> tuple[Goal, ...]:
     out: list[Goal] = []
     for o in options:
         t = o.facts.get("target", {})
+        # A tile or person the field move (boulders) separates from the player: a "reach" goal.
+        # Found live (Mt Ember Summit, Moltres): no plan was offered because only exits were goals.
+        if o.facts.get("reason") == "needs_field_move" and t.get("kind") in ("tile", "npc"):
+            at = _target_xy(o, t, state)
+            if at is not None and len([g for g in out if g.kind == "reach"]) < 3:
+                out.append(Goal("reach", at))
+            continue
         if t.get("kind") == "warp":
             out.append(Goal("warp", (int(t["index"]),)))
         elif t.get("kind") == "edge":
             out.append(Goal("edge", (str(t["direction"]),)))
     return tuple(sorted(set(out)))
+
+
+def _target_xy(option: Option, target: Mapping[str, Any], state: MapState) -> Tile2 | None:
+    if target.get("kind") == "tile":
+        return int(target["x"]), int(target["y"])
+    obj = state.object_by_local_id(target.get("local_id"))
+    return (obj.x, obj.y) if obj is not None else None
 
 
 def depends_on(state: MapState) -> str | None:
@@ -174,7 +191,7 @@ def boulder_options(
     if state.player.surfing or state.player.biking or state.player.underwater:
         return []
     world = plans.world(state)
-    exits = _exit_goals(options)
+    exits = _exit_goals(options, state)
     results = plans.plans(state, world, exits)
     capability = field_capability(snapshot, "strength")
     is_armed = armed(state) is True
@@ -237,7 +254,7 @@ def boulder_options(
 #: goal kinds as integers: a string argument of 6+ characters would be an "internal reference"
 # that the
 #: payload check refuses to see in the option's text
-GOAL_KINDS = ("switch", "hole", "warp", "edge")
+GOAL_KINDS = ("switch", "hole", "warp", "edge", "reach")
 
 
 def _args(goal: Goal) -> dict[str, Any]:
@@ -264,6 +281,8 @@ def _label(goal: Goal, by_id: Mapping[str, Option], state: MapState) -> str:
     if goal.kind == "hole":
         return "Roll a boulder into the hole in the floor"
     ident = state.identity
+    if goal.kind == "reach":
+        return "Move the boulders out of the way to reach the objective"
     if goal.kind == "warp":
         base = by_id.get(f"warp:{ident.group}:{ident.number}:{goal.key[0]}")
     else:
@@ -308,6 +327,8 @@ def _serves(plan, facts, state, by_id, objective, graph, goal) -> bool | None:
     """The plan serves the objective when it is, or unlocks, an exit that does."""
     if objective is None:
         return None
+    if goal.kind == "reach":
+        return True  # derived from a target the objective's own route needs
     candidates = list(facts.get("unlocks", ()))
     if goal.kind in ("warp", "edge"):
         ident = state.identity

@@ -72,7 +72,7 @@ class BoulderMacro:
             ExecutionKind.INTENT,
             self.push_boulders,
             args={
-                "goal_kind": Arg(int, min=0, max=3),
+                "goal_kind": Arg(int, min=0, max=4),
                 "x": Arg(int, min=0, max=1023),
                 "y": Arg(int, min=0, max=1023),
             },
