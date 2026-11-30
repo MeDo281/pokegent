@@ -1,15 +1,25 @@
 """Issue #56: a reach/map-arrival objective on ANOTHER map must still emit intra-map
 walk-forward tiles so a city/interior frame can cross the current map instead of seam-pinging
 (Cerulean -> Route 5, live-0030)."""
+from dataclasses import replace
+
+import pytest
+from test_field_targets_hidden_flags import _state
+from test_planner_fossil_step import _FakeGraph
+from test_probe_primitives import snapshot
+
 from pokegent.actions.field.builder import FieldBuilder
 from pokegent.goals.models import MapArrival, Objective, Target
 from pokegent.goals.validate import ResolvedObjective, ResolvedProbe, ResolvedTarget
+from pokegent.navigation.adapter import NavigationAdapter, NavigationLookup
 from pokegent.navigation.models import (
     NavigationEdge,
     NavigationNode,
     NavigationPlan,
     NavigationTarget,
 )
+from pokegent.options.registry import BuildContext
+from pokegent.state.scenes import SceneResult
 
 
 def _edge(kind, sg, sn, sx, sy, dg, dn, dx, dy, key) -> NavigationEdge:
@@ -73,3 +83,70 @@ def test_no_resolved_or_no_route_is_empty():
     plan = _plan(3)
     assert FieldBuilder._in_map_forward_walk_tiles(plan, (3, 3), None) == ()
     assert FieldBuilder._in_map_forward_walk_tiles(plan, (3, 3), _resolved())  # sanity
+
+
+def _crossing_frame():
+    state = _state(())
+    state = state.model_copy(update={"player": state.player.model_copy(update={
+        "avatar_x": 0, "avatar_y": 4, "x": 0, "y": 4,
+        "save_x": 0, "save_y": 4, "prev_x": 0, "prev_y": 4,
+    })})
+    points = ((0, 4), (1, 4), (2, 4), (3, 4), (3, 3), (3, 2))
+    route = tuple(_edge("walk", 0, 0, *src, 0, 0, *dst, f"walk:{i}")
+                  for i, (src, dst) in enumerate(zip(points, points[1:])))
+    route += (_edge("connection", 0, 0, 3, 2, 3, 23, 0, 0, "exit"),)
+    plan = NavigationPlan(NavigationNode(0, 0, 0, 4), NavigationTarget(3, 23), 6, route)
+    adapter = NavigationAdapter(_FakeGraph(names={(0, 0): "DemoMap", (3, 23): "Route5"}))
+    adapter.plan_result = lambda *_args, **_kwargs: NavigationLookup(plan)
+    builder = FieldBuilder(field_menu=False, objectives=lambda _: _resolved(), navigation=adapter)
+    ctx = BuildContext(snapshot=snapshot().model_copy(update={"map": state}),
+        scene=SceneResult(scene_id="field.free", confidence=1, detector="invented"),
+        goal_id=_objective().objective_id)
+    return builder, ctx, plan
+
+
+def test_crossing_offers_only_farthest_prefix_tile_as_first_route_step():
+    builder, ctx, _ = _crossing_frame()
+    draft = builder.build(ctx)
+    tiles = [o for o in draft.options if o.id.startswith("tile:")]
+    assert [o.id for o in tiles] == ["tile:3:2"]
+    assert draft.options[0].id == "tile:3:2"
+    assert tiles[0].facts["steps"] == 5
+    assert tiles[0].facts["route_step"] is True
+    assert tiles[0].facts["next_route_step"] is True
+    assert tiles[0].executor_args == {"x": 3, "y": 2}
+
+
+def test_unplannable_far_tile_keeps_only_next_prefix_tile():
+    builder, ctx, _ = _crossing_frame()
+    state = ctx.snapshot.map
+    blocks = list(state.grid.blocks)
+    blocks[(2 + 7) * 19 + 3 + 7] = 0xC00
+    state = state.model_copy(update={"grid": state.grid.model_copy(
+        update={"blocks": tuple(blocks)})})
+    ctx = replace(ctx, snapshot=ctx.snapshot.model_copy(update={"map": state}))
+    draft = builder.build(ctx)
+    assert [o.id for o in draft.options if o.id.startswith("tile:")] == ["tile:1:4"]
+    assert draft.options[0].facts["route_step"] is True
+
+
+@pytest.mark.parametrize("kind", ["warp", "toggle", "field_move"])
+def test_crossing_prefix_stops_before_nonwalk_edge(kind):
+    builder, ctx, plan = _crossing_frame()
+    route = (*plan.route[:2], replace(plan.route[2], kind=kind), *plan.route[3:])
+    builder.navigation.plan_result = lambda *_a, **_k: NavigationLookup(replace(plan, route=route))
+    draft = builder.build(ctx)
+    assert [o.id for o in draft.options if o.id.startswith("tile:")] == ["tile:2:4"]
+
+
+def test_same_map_objective_keeps_direct_target():
+    builder, ctx, _ = _crossing_frame()
+    resolved = replace(_resolved(), target=ResolvedTarget(group=0, number=0, x=2, y=2))
+    builder.objectives = lambda _: resolved
+    assert [o.id for o in builder.build(ctx).options if o.id.startswith("tile:")] == ["tile:2:2"]
+
+
+def test_no_plan_does_not_add_walk_tiles():
+    builder, ctx, _ = _crossing_frame()
+    builder.navigation.plan_result = lambda *_a, **_k: NavigationLookup(None)
+    assert not any(o.id.startswith("tile:") for o in builder.build(ctx).options)

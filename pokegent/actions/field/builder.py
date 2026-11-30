@@ -548,11 +548,16 @@ class FieldBuilder:
             and all(T.plan_target(nav, search, T.tile_target(state, x, y)) is None
                     for x, y in tiles)
         )
+        nav_tiles = ()
         if navigation_plan is not None and (not tiles or needs_toggle_approach):
             nav_tiles = self._in_map_forward_walk_tiles(
                 navigation_plan, map_key, resolved
             )
             if nav_tiles:
+                far = nav_tiles[-1]
+                nav_tiles = (far,) if T.plan_target(
+                    nav, search, T.tile_target(state, *far)
+                ) is not None else nav_tiles[:1]
                 tiles = tuple(dict.fromkeys((*tiles, *nav_tiles)))
         objective_target = (
             None if resolved is None else resolved.navigation_target or resolved.target
@@ -848,6 +853,24 @@ class FieldBuilder:
             options, navigation_plan = self.navigation.annotate(
                 options, snap, resolved, plan=navigation_plan
             )
+        if nav_tiles and navigation_plan is not None and navigation_plan.reachable:
+            forward_id = f"tile:{nav_tiles[0][0]}:{nav_tiles[0][1]}"
+            forward = next((o for o in options if o.id == forward_id and o.chooseable
+                and o.facts.get("selection_reason") != "repeated_failure"), None)
+            if forward is not None:
+                # Annotation relates transitions, so mark the executable walking prefix here.
+                marked = []
+                for option in options:
+                    facts = dict(option.facts)
+                    if option.id == forward_id:
+                        facts.update(route_step=True, next_route_step=True, on_route=True,
+                                     serves_goal=True, route_relation="next route step")
+                    elif facts.get("route_step"):
+                        facts.pop("route_step", None)
+                        facts.pop("next_route_step", None)
+                        facts["route_relation"] = "on route"
+                    marked.append(option.model_copy(update={"facts": facts}))
+                options = marked
         if world_view is not None:
             enriched = self._world_options(
                 options,
