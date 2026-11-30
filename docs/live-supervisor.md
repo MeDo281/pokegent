@@ -37,7 +37,7 @@ Keep provider credentials in the process environment or the private YAML's envir
 | `PORT` | Unset or `0`: no viewer CLI override. Set `19700`–`19799` for the combined viewer. Private YAML can still configure addons. |
 | `MAX_STEPS` | `3000` per segment, positive integer. |
 | `ALLOW_CHECKPOINT_RECOVERY` | `false`; opt in only after reviewing checkpoint recovery policy. |
-| `STOP_ON_CLEAR` | `true`; stop on the summary's RAM-backed `game_cleared: true`. |
+| `STOP_ON_CLEAR` | `false`; continue after game clear. Set `1` or `true` to stop on the summary's RAM-backed `game_cleared: true`. |
 | `MAX_WHITEOUTS` | `10` consecutive segments with whiteout scene evidence; `0` disables the limit. No campaign/plan switching. |
 | `MAX_STALLED_SEGMENTS` | `3` consecutive SAFE_PAUSE/no-progress segments without durable progress; positive integer. Stops with verdict `owner_review` at the limit. |
 | `MAX_CRASHES` | `5` crashes in `CRASH_WINDOW_S`; positive integer. |
@@ -111,6 +111,12 @@ and pointers are never repaired automatically. Checkpoints are excluded from inc
 Hermes owns review, restart and resume; the supervisor retains its existing stop/exit policy.
 The next successful segment start removes the incident. Delivery uses the file and journal;
 the review observer's existing typed queue does not forward incident details.
+
+With `STOP_ON_CLEAR=0` (or `false`), a finished clear segment continues to its successor.
+Continue is the default; `STOP_ON_CLEAR=1` opts into stopping. Each clear run publishes one informational `cleared.json` in its
+run directory, journals `game clear: continuing`, and uses the same bounded owner notifier
+with kind `cleared`. Recovery reuses that record to suppress duplicate notifications. This
+success is reported at the segment boundary and does not create an incident or require recovery.
 
 Run exit codes `2`/`4` stop for usage/environment review. Other abnormal exits and absent summaries
 count toward the crash window **only when a fresh successor exists**. Controlled interruption is

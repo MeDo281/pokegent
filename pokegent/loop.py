@@ -49,6 +49,7 @@ from pokegent.actions._exec.observation import (
     observation_from_frame,
     write_observation,
 )
+from pokegent.actions.menu.system_flow.evidence_endgame import null_save_reset
 from pokegent.errors import ErrorCode
 from pokegent.events import EventSink, EventType
 from pokegent.frozen import freeze
@@ -90,6 +91,7 @@ from pokegent.state.scenes import (
     DetectorRegistry,
     SceneCoverageReport,
     SceneResult,
+    readable,
 )
 
 #: Rejections that mean "the world moved on since the decision" (coverage counter ``stale``).
@@ -911,6 +913,21 @@ class Runner:
     # -- invalid snapshot -------------------------------------------------------------------------
 
     def _recover_invalid(self, perception: Perception) -> Perception | None:
+        if (self.game_cleared and self._entered == "system.credits"
+                and null_save_reset(perception.snapshot)):
+            # The reset can precede any recognizable UI callback. Advance no buttons and
+            # require the existing detector/reader rules to prove a successor within 1500 frames.
+            self._emit(EventType.RUNTIME_RECOVERING, details={"action": "post_credits_reset"})
+            settled = self.executor.wait_until(
+                lambda obs: readable(obs.snapshot, obs.scene) or not null_save_reset(obs.snapshot),
+                max_frames=1500, max_wall_s=90.0, chunk=30,
+            )
+            if settled.satisfied:
+                again = self._perceive()
+                if again.kind is not PerceptionKind.INVALID:
+                    self._emit(EventType.RUNTIME_RECOVERED,
+                               details={"action": "post_credits_reset"})
+                    return again
         reasons = [f"{e.subsystem}/{e.code}" for e in perception.snapshot.health.read_errors]
         self.counters.invalid_snapshots += 1
         transient = is_transient_invalid(

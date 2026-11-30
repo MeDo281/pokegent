@@ -33,6 +33,15 @@ from pokegent.games.gen3.firered.reader.schemas import StateSnapshot
 from pokegent.games.gen3.firered.reader.ui_schemas import UiEvidence
 
 
+def null_save_reset(snapshot: StateSnapshot) -> bool:
+    """Only the null save-block pointers seen during the post-credits soft reset."""
+    errors = snapshot.health.read_errors
+    return not snapshot.usable and bool(errors) and all(
+        (error.subsystem, error.code, error.addr) == ("save_blocks", "pointer_out_of_ewram", 0)
+        for error in errors
+    )
+
+
 def wait_is_progress(snapshot: StateSnapshot) -> bool:
     """Return whether a wait ended while the ending is still running.
 

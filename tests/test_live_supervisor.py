@@ -109,6 +109,7 @@ def live(tmp_path):
     }
     env.update(
         LIVE_HOME=str(home), RUNNER_BIN=str(runner), SEGMENT_DELAY_S="0.02",
+        STOP_ON_CLEAR="true",
         CRASH_BACKOFF_S="0.03", CRASH_BACKOFF_MAX_S="0.06", POLL_INTERVAL_S="0.01",
         STOP_TIMEOUT_S="0.1", MAX_CRASHES="3", CRASH_WINDOW_S="10",
     )
@@ -644,13 +645,39 @@ def test_stall_streak_survives_supervisor_restart(live, hybrid_segment):
     assert len(calls(home)) == 1
 
 
-def test_game_clear_policy_can_continue(live):
+def test_unset_stop_on_clear_continues_by_default(monkeypatch, tmp_path):
+    monkeypatch.setenv("LIVE_HOME", str(tmp_path))
+    monkeypatch.delenv("STOP_ON_CLEAR", raising=False)
+    assert Settings.from_env().stop_on_clear is False
+
+
+@pytest.mark.parametrize("stop_on_clear", ["false", "0"])
+def test_game_clear_policy_can_continue(live, tmp_path, stop_on_clear):
     home, start = live
-    child = start([{"summary": {"game_cleared": True}}, {"wait": True}], STOP_ON_CLEAR="false")
+    sent = tmp_path / "clear-notification.txt"
+    command = _owner_command(
+        tmp_path, f"import sys\nopen({str(sent)!r}, 'a').write(sys.argv[-1] + '\\n')\n"
+    )
+    child = start([{"summary": {"game_cleared": True}}, {"wait": True}],
+                  STOP_ON_CLEAR=stop_on_clear, POKEGENT_OWNER_COMMAND=command)
     wait_until(lambda: (home / "runs/live-0002/ready").exists())
     (home / "stop").touch()
     assert child.wait(timeout=5) == 0
     assert len(calls(home)) == 2
+    success = load(home / "runs/live-0001/cleared.json")
+    assert success["kind"] == "cleared" and success["level"] == "info"
+    assert success["run_id"] == "live-0001"
+    assert (home / "journal.log").read_text().count("game clear: continuing") == 1
+    assert len(sent.read_text().splitlines()) == 1
+    assert sent.read_text().startswith("info cleared run live-0001:")
+    assert not (home / "incident.json").exists()
+    # A recovered finished run must not notify twice.
+    settings = Settings(home, home / "run.yaml", home / "objective.json", "unused",
+                        stop_on_clear=False)
+    Supervisor(settings).game_clear({**load(home / "runs/live-0001/exit.json"),
+                                     "out": str(home / "runs/live-0001")})
+    assert (home / "journal.log").read_text().count("game clear: continuing") == 1
+    assert len(sent.read_text().splitlines()) == 1
 
 
 @pytest.mark.parametrize(("summary", "expected"), [

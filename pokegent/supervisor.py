@@ -60,7 +60,7 @@ class Settings:
     plan: Path | None = None
     allow_remote: bool = False
     allow_checkpoint: bool = False
-    stop_on_clear: bool = True
+    stop_on_clear: bool = False
     max_whiteouts: int = 10
     max_stalled_segments: int = 3
     max_crashes: int = 5
@@ -111,7 +111,7 @@ class Settings:
             if os.environ.get("OBJECTIVE_PLAN") else None,
             allow_remote=boolean("ALLOW_REMOTE"),
             allow_checkpoint=boolean("ALLOW_CHECKPOINT_RECOVERY"),
-            stop_on_clear=boolean("STOP_ON_CLEAR", True),
+            stop_on_clear=boolean("STOP_ON_CLEAR", False),
             max_whiteouts=number("MAX_WHITEOUTS", 10, int),
             max_stalled_segments=number("MAX_STALLED_SEGMENTS", 3, int, 1),
             max_crashes=number("MAX_CRASHES", 5, int, 1),
@@ -186,6 +186,21 @@ class Supervisor:
         self.journal(f"incident {kind}: see incident.json")
         self.notify_owner(kind, record.get("run_id"), reason, state)
 
+    def game_clear(self, record: dict) -> None:
+        """Publish one informational success per segment, including recovered segments."""
+        if (record.get("verdict") != "clear" or self.settings.stop_on_clear
+                or record.get("status") == "blocked"):
+            return
+        path = Path(record["out"]) / "cleared.json"
+        if path.exists():
+            return
+        write_json(path, {"at": datetime.now(timezone.utc).isoformat(), "kind": "cleared",
+                          "level": "info", "run_id": record["run_id"],
+                          "state_path": record.get("state_path")})
+        self.journal("game clear: continuing")
+        self.notify_owner("cleared", record["run_id"], "game clear: continuing",
+                          record.get("state_path"))
+
     def notify_owner(self, kind: str, run_id: Any, reason: str, state: str | None) -> None:
         """Best-effort one-line message to the owner terminal; never raises, 10 s bound."""
         target = os.environ.get("POKEGENT_OWNER_TARGET", "")
@@ -200,10 +215,12 @@ class Supervisor:
                 isinstance(arg, str) and arg and "\x00" not in arg for arg in command
             ):
                 raise ValueError("POKEGENT_OWNER_COMMAND must be a JSON argv of strings")
-            message = " ".join(
+            message = " ".join((
+                f"info cleared run {run_id}: {reason}. State {state}."
+                if kind == "cleared" else
                 f"incident {kind} run {run_id}: {reason}. Last accepted state {state}. "
-                f"Exact steps: {self.home / 'incident.json'}".split()
-            )[:600]
+                f"Exact steps: {self.home / 'incident.json'}"
+            ).split())[:600]
             argv = [arg.replace("{target}", target).replace("{message}", message)
                     for arg in command]
             child = subprocess.Popen(
@@ -567,6 +584,7 @@ class Supervisor:
                 raise ValueError("OBJECTIVE_PLAN must name an existing file")
             recovered = self.recover()
             if recovered:
+                self.game_clear(recovered)
                 if recovered["status"] == "blocked":
                     self.journal(recovered["supervisor_stop_reason"])
                     return 3 if recovered["verdict"] == "owner_review" else 4
@@ -577,6 +595,7 @@ class Supervisor:
                 (self.home / "restart").unlink(missing_ok=True)
                 state = self.current_state()
                 result, has_summary = self.segment(lock.fileno(), state)
+                self.game_clear(result)
                 if result["status"] == "blocked":
                     self.journal(result.get("supervisor_stop_reason")
                                  or "blocked: successor state or shutdown needs review")
