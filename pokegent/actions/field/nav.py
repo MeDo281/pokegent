@@ -336,7 +336,23 @@ class Navigator:
         assert p is not None
         return (p.avatar_x, p.avatar_y, p.elevation)
 
-    def search(self, *, limit: int = 20000) -> Search:
+    def ordinary_land_move(self, move: Move) -> bool:
+        """Conservative goal-less walk edge, including its destination tile."""
+        outside, _collision, _elevation, info = self._tile(*move.dst)
+        return (
+            move.kind == "walk"
+            and move.warp_index is None
+            and move.connection is None
+            and not move.script
+            and not outside
+            and info.kind != "unknown"
+            and not (info.surfable or info.waterfall or info.ice)
+            and info.warp_trigger is None
+            and info.ledge is None
+            and info.forced is None
+        )
+
+    def search(self, *, limit: int = 20000, ordinary_land: bool = False) -> Search:
         """Dijkstra from the player. Terminal nodes (a warp tile, a connection ring tile) are
         recorded with their cost but not expanded."""
         start = self.start_node()
@@ -358,6 +374,8 @@ class Navigator:
                 if stepped is None:
                     continue
                 nxt, move = stepped
+                if ordinary_land and not self.ordinary_land_move(move):
+                    continue
                 new_cost = cost + move.cost
                 if new_cost < result.cost.get(nxt, 1 << 30):
                     result.cost[nxt] = new_cost

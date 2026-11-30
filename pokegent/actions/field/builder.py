@@ -513,10 +513,12 @@ class FieldBuilder:
         search = nav.search()
         signature = capability_signature(snap)
         tiles = self._objective_tiles(resolved, map_key)
+        local_search = None
+        local_tiles = ()
         if ctx.goal_id is None:
-            tiles = tuple(
-                dict.fromkeys((*tiles, *self._no_objective_local_tiles(ctx, state, nav)))
-            )
+            local_search = nav.search(ordinary_land=True)
+            local_tiles = self._no_objective_local_tiles(ctx, state, nav, local_search)
+            tiles = tuple(dict.fromkeys((*tiles, *local_tiles)))
         navigation_result = None
         if self.navigation is not None:
             from pokegent.navigation.planner import OBJECTIVE_FRAME_PLAN_BUDGET
@@ -749,7 +751,10 @@ class FieldBuilder:
                 )
             )
         for target in targets:
-            options.append(self._option(ctx, state, target, nav, search, relaxed,
+            target_search = (
+                local_search if target.kind == "tile" and target.at in local_tiles else search
+            )
+            options.append(self._option(ctx, state, target, nav, target_search, relaxed,
                                         signature, objective, resolved))  # fmt: skip
         options += self._coord_trigger_options(
             ctx, state, nav, search, signature, objective, resolved, navigation_plan
@@ -2043,14 +2048,9 @@ class FieldBuilder:
 
     @staticmethod
     def _no_objective_local_tiles(
-        ctx: BuildContext, state: MapState, nav: N.Navigator
+        ctx: BuildContext, state: MapState, nav: N.Navigator, search: N.Search
     ) -> tuple[tuple[int, int], ...]:
-        """Bounded ordinary adjacent land walks for a genuinely goal-less frame (issue #162).
-
-        Only the immediate N,S,W,E neighbours the existing Navigator can walk to are selected;
-        a warp, connection, script, ledge, forced-motion, water or unknown tile is never an
-        ordinary walk.  The existing tile target and walk executor still prove the path.
-        """
+        """Four cardinal exploration destinations and up to two useful approaches."""
         p = state.player
         if (
             ctx.goal_id is not None
@@ -2066,33 +2066,40 @@ class FieldBuilder:
         ):
             return ()
         out: list[tuple[int, int]] = []
-        start = nav.start_node()
+        start = search.start
+        far = [n for n in search.cost if n[:2] != start[:2]
+               and n not in search.terminal and len(search.path_to(n)) > 1]
         for direction in N.DIRECTIONS:
-            stepped = nav.step(start, direction)
-            if stepped is None:
-                continue
-            _node, move = stepped
-            if (
-                move.kind != "walk"
-                or move.warp_index is not None
-                or move.connection is not None
-                or move.script
-            ):
-                continue
-            outside, _collision, _elevation, info = nav._tile(*move.dst)
-            if (
-                outside
-                or info.kind == "unknown"
-                or info.surfable
-                or info.waterfall
-                or info.warp_trigger is not None
-                or info.ledge is not None
-                or info.forced is not None
-                or info.ice
-            ):
-                continue
-            out.append(move.dst)
-        return tuple(out[:4])
+            vx, vy = N.VECTOR[direction]
+            candidates = [n for n in far
+                          if (n[0] - start[0]) * vx + (n[1] - start[1]) * vy > 0]
+            if candidates:
+                best = min(candidates, key=lambda n: (
+                    -((n[0] - start[0]) * vx + (n[1] - start[1]) * vy),
+                    search.cost[n], n,
+                ))
+                if best[:2] not in out:
+                    out.append(best[:2])
+        if not out:
+            return tuple(
+                stepped[1].dst for direction in N.DIRECTIONS
+                if (stepped := nav.step(start, direction)) is not None
+                and nav.ordinary_land_move(stepped[1])
+            )
+        approaches = []
+        targets = (T.object_targets(state, nav) + T.sign_targets(state, nav)
+                   + T.pc_targets(state, nav))
+        for target in targets:
+            plan = T.plan_target(nav, search, target)
+            if plan is not None and plan.length > 1 and plan.approach.stand not in out:
+                approaches.append((plan.cost, target.option_id, plan.approach.stand))
+        cap = min(6, len(out) + 2)
+        for _cost, _id, tile in sorted(approaches):
+            if tile not in out:
+                out.append(tile)
+                if len(out) == cap:
+                    break
+        return tuple(out[:6])
 
     @staticmethod
     def _objective_tiles(
