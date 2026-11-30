@@ -77,6 +77,15 @@ def test_quest_log_map_load_waits_without_claiming_controllable_field(ptr):
     assert perception.frame is None  # No input option can be offered during the load.
 
 
+@pytest.mark.parametrize("ptr", [0x080568E0, 0x080568E1])
+def test_live_0373_return_to_field_music_callback_is_map_transition(ptr):
+    state = snapshot(ptr)
+    registry = DetectorRegistry((*build_detectors(), *field_detectors(), *dialog_detectors()))
+    result = registry.detect_all(state).result
+    assert state.ui.main.callback2.name == "CB2_ReturnToFieldContinueScriptPlayMapMusic"
+    assert result.scene_id == "field.map_transition", result.evidence
+
+
 @pytest.mark.parametrize("ptr", [0x080572D6, 0x080572DA, 0x081FFFF1])
 def test_other_unknown_callbacks_still_fail_closed(ptr):
     result = DetectorRegistry(build_detectors()).detect_all(snapshot(ptr)).result
