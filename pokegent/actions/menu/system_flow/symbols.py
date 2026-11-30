@@ -52,6 +52,7 @@ TITLE_CALLBACK = "CB2_TitleScreenRun"
 TITLE_TASK = "Task_TitleScreenMain"
 MAIN_MENU_INIT_CALLBACK = "CB2_InitMainMenu"
 MAIN_MENU_CALLBACK = "CB2_MainMenu"
+QUEST_LOG_LOAD_CALLBACK = "CB2_LoadMapForQLPlayback"
 NEW_GAME_CALLBACK = U.NEW_GAME_SCENE_CALLBACK
 NEW_GAME_NAME_TASK = "Task_OakSpeech_HandleRivalNameInput"
 NEW_GAME_CONFIRM_TASK = "Task_OakSpeech_HandleConfirmNameInput"
@@ -141,6 +142,7 @@ REQUIRED_SYMBOLS: tuple[str, ...] = tuple(
             TITLE_TASK,
             MAIN_MENU_INIT_CALLBACK,
             MAIN_MENU_CALLBACK,
+            QUEST_LOG_LOAD_CALLBACK,
             NEW_GAME_CALLBACK,
             NEW_GAME_MAP_CALLBACK,
             *NEW_GAME_TASKS,

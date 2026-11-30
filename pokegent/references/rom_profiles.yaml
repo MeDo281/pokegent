@@ -710,6 +710,12 @@ profiles:
         source: "earlier AIMD Labs runtime reference: live pokemon-agent b49c8d9 firered/symbols.py CB2_CONTINUE_SAVED_GAME (claims pret pokefirered.sym 338ec9d95); decomp: void CB2_ContinueSavedGame (src/overworld.c)"
         verified_by:
           - "rom_pool_refs: historical local validation on the host ROM (read-only), literal pool of CB2_ContinueSavedGame holds CB2_LoadMap"
+      CB2_LoadMapForQLPlayback:
+        address: 0x080572D8
+        source: "pret pokefirered.sym 338ec9d95: CB2_LoadMapForQLPlayback; pret 037335f4c725d7c9aecdac87066f2002b4bd7e14 src/overworld.c:2115-2125 loads the Quest Log replay map, then installs CB2_Overworld"
+        verified_by:
+          - "read-only local pret symbol map: evidence/give-274-p0/sym/pokefirered.sym, 080572d8 l 00000028 CB2_LoadMapForQLPlayback; Thumb pointer 0x080572D9 normalizes to this address"
+          - "pinned pret src/quest_log.c QLPlayback_InitOverworldState and src/overworld.c CB2_SetUpOverworldForQLPlayback: replay loading, not controllable field"
       CB2_WhiteOut:
         address: 0x080566A4
         source: "earlier AIMD Labs runtime reference: live pokemon-agent b49c8d9 firered/symbols.py CB2_WHITE_OUT (claims pret pokefirered.sym 338ec9d95); decomp: void CB2_WhiteOut (src/overworld.c)"

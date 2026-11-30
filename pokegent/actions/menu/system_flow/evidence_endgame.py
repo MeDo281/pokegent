@@ -82,6 +82,11 @@ def classify(snapshot: StateSnapshot, ui: UiEvidence) -> Verdict | None:
         return _title(ui, cb, v)
     if cb in (S.MAIN_MENU_INIT_CALLBACK, S.MAIN_MENU_CALLBACK):
         return _main_menu(ui, cb, v)
+    # CONTINUE may replay the Quest Log before restoring the actual saved location.
+    # overworld.c loads that replay map here and installs CB2_Overworld on completion.
+    # Keep the main-menu hand-off busy; no field input is proved by this callback.
+    if snapshot.usable and cb == S.QUEST_LOG_LOAD_CALLBACK:
+        return v(R.TITLE_MAIN, 0.95, True, phase="quest_log_map_load")
     if cb == S.NEW_GAME_CALLBACK:
         return _new_game(ui, v)
     if cb in S.NAMING_CALLBACKS:
