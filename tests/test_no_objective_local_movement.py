@@ -1,24 +1,41 @@
-"""A goal-less field frame offers bounded ordinary adjacent land walks (issue #162).
-
-The choices reuse the existing tile target, option facts and ``field.walk_to`` executor.
-Nothing here is an exploration policy: only the four immediate neighbours are considered,
-and a withdrawn objective id is never silently replaced by local movement.
-"""
+"""Goal-less exploration stays bounded and proves ordinary land paths."""
 
 import pytest
-from test_field_targets_hidden_flags import _object, _state
+from test_field_targets_hidden_flags import _object
+from test_field_targets_hidden_flags import _state as _base_state
 from test_probe_primitives import snapshot
 
+from pokegent.actions._exec.models import Tap
+from pokegent.actions._exec.registry import StepContext
 from pokegent.actions.field.builder import FieldBuilder
+from pokegent.actions.field.macros import FieldMacros
+from pokegent.actions.field.nav import Navigator
+from pokegent.games.gen3.firered.maps.map_motion import predict_step
 from pokegent.games.gen3.firered.maps.map_schema import (
     ConnectionInfo,
     CoordEventInfo,
+    LiveObject,
     WarpInfo,
 )
 from pokegent.goals.models import Objective
 from pokegent.goals.validate import ResolvedObjective, ResolvedTarget
+from pokegent.options.models import Option
 from pokegent.options.registry import BuildContext
+from pokegent.pipeline import Observation
 from pokegent.state.scenes import SceneResult
+
+
+def _state(objects):
+    state = _base_state(objects)
+    # Gen3's east border test reserves one extra grid column.
+    blocks = tuple(
+        block
+        for y in range(state.grid.rows)
+        for block in (*state.grid.blocks[y * 19:(y + 1) * 19], 0x3FF)
+    )
+    return state.model_copy(update={
+        "grid": state.grid.model_copy(update={"columns": 20, "blocks": blocks})
+    })
 
 
 def _context(state, *, goal_id=None, busy=False, usable=True):
@@ -60,14 +77,19 @@ def _with_block(state, x, y, block, *, attributes=((0, 0),)):
     )
 
 
-def test_goal_less_open_land_offers_the_four_adjacent_ordinary_walks():
-    draft = _frame(_state(()))
+@pytest.mark.parametrize("behavior", [0x00, 0x08, 0x0B])
+def test_goal_less_open_cave_indoor_land_offers_far_ordinary_walks(behavior):
+    state = _state(())
+    state = state.model_copy(update={
+        "grid": state.grid.model_copy(update={"attributes": ((0, behavior),)})
+    })
+    draft = _frame(state)
     tiles = _tile_options(draft)
     assert {option.id for option in tiles} == {
-        "tile:2:1",
-        "tile:2:3",
-        "tile:1:2",
-        "tile:3:2",
+        "tile:2:0",
+        "tile:2:4",
+        "tile:0:2",
+        "tile:4:2",
     }
     assert all(option.executor_ref == "field.walk_to" for option in tiles)
     assert all(option.postcondition_ref == "field.at_tile" for option in tiles)
@@ -76,14 +98,14 @@ def test_goal_less_open_land_offers_the_four_adjacent_ordinary_walks():
         == tuple(int(part) for part in option.id.split(":")[1:])
         for option in tiles
     )
-    assert all(option.facts["steps"] == 1 for option in tiles)
+    assert all(option.facts["steps"] == 2 for option in tiles)
     assert all(option.facts.get("serves_goal") is False for option in tiles)
     assert all(option.facts.get("route_step") is not True for option in tiles)
     assert all(option.facts.get("on_route") is not True for option in tiles)
     assert draft.context["objective"].startswith("none set")
 
 
-def test_goal_less_choices_are_deterministic_and_at_most_four():
+def test_goal_less_choices_are_deterministic_and_at_most_six():
     state = _state(())
     first = tuple(option.id for option in _tile_options(_frame(state)))
     for _ in range(3):
@@ -105,7 +127,13 @@ def test_collision_npc_water_unknown_warp_connection_script_ledge_and_forced_are
 
     unknown = _with_block(base, 2, 1, 0x1001, attributes=((0, 0), (1, 0x3F)))
     assert "tile:2:1" not in {o.id for o in _tile_options(_frame(unknown))}
-    assert "tile:2:0" not in {o.id for o in _tile_options(_frame(unknown))}
+    # A safe bend around the unknown tile still reaches the north destination.
+    north = next(o for o in _tile_options(_frame(unknown)) if o.id == "tile:1:0")
+    assert north.facts["steps"] == 3
+    search = Navigator(unknown).search(ordinary_land=True)
+    path = search.path_to(search.best_at(2, 0))
+    assert len(path) == 4
+    assert (2, 1) not in {move.dst for move in path}
 
     warp = base.model_copy(
         update={
@@ -150,16 +178,105 @@ def test_collision_npc_water_unknown_warp_connection_script_ledge_and_forced_are
     assert "tile:2:1" not in {o.id for o in _tile_options(_frame(script))}
 
     ledge = _with_block(base, 2, 1, 0x1001, attributes=((0, 0), (1, 0x3A)))
-    assert not {
-        "tile:2:1",
-        "tile:2:0",
-    } & {o.id for o in _tile_options(_frame(ledge))}
+    assert "tile:2:1" not in {o.id for o in _tile_options(_frame(ledge))}
 
     forced = _with_block(base, 2, 1, 0x1001, attributes=((0, 0), (1, 0x23)))
-    assert not {
-        "tile:2:1",
-        "tile:2:0",
-    } & {o.id for o in _tile_options(_frame(forced))}
+    assert "tile:2:1" not in {o.id for o in _tile_options(_frame(forced))}
+
+
+def _corridor(cells, *, objects=()):
+    state = _state(objects)
+    blocks = [0x3FF] * len(state.grid.blocks)
+    for x, y in cells:
+        blocks[(y + 7) * state.grid.columns + x + 7] = 0
+    return state.model_copy(update={
+        "grid": state.grid.model_copy(update={"blocks": tuple(blocks)})
+    })
+
+
+def test_far_walk_bends_through_a_corridor_and_excludes_start():
+    state = _corridor(((2, 2), (3, 2), (3, 1), (3, 0), (4, 0)))
+    tiles = {o.id: o for o in _tile_options(_frame(state))}
+    assert set(tiles) == {"tile:3:0", "tile:4:0"}
+    assert tiles["tile:3:0"].facts["steps"] == 3
+    assert tiles["tile:4:0"].facts["steps"] == 4
+
+
+def test_equal_displacement_and_cost_use_coordinate_tie_break():
+    state = _with_block(_state(()), 2, 0, 0x3FF)
+    tiles = {o.id for o in _tile_options(_frame(state))}
+    assert "tile:1:0" in tiles
+    assert "tile:3:0" not in tiles
+
+
+@pytest.mark.parametrize("behavior", [0x3F, 0x10, 0x3A, 0x23, 0x40])
+def test_unsafe_intermediate_without_safe_detour_never_offers_far_tile(behavior):
+    state = _corridor(((2, 2), (2, 1), (2, 0)))
+    state = _with_block(state, 2, 1, 0x1001, attributes=((0, 0), (1, behavior)))
+    assert not _tile_options(_frame(state))
+
+
+def test_adjacent_walks_are_fallback_when_no_far_destination_exists():
+    state = _corridor(((2, 2), (2, 1), (2, 3), (1, 2), (3, 2)))
+    tiles = _tile_options(_frame(state))
+    assert {o.id for o in tiles} == {"tile:2:1", "tile:2:3", "tile:1:2", "tile:3:2"}
+    assert all(o.facts["steps"] == 1 for o in tiles)
+
+
+@pytest.mark.parametrize("gate", ["moving", "forced", "surfing", "underwater", "controllable_flag"])
+def test_player_gates_still_suppress_exploration(gate):
+    state = _state(())
+    state = state.model_copy(update={
+        "player": state.player.model_copy(update={gate: gate != "controllable_flag"})
+    })
+    assert not _tile_options(_frame(state))
+
+
+def test_interaction_approaches_add_at_most_two_distinct_useful_tiles():
+    npc = _object(7, role="npc", x=0, y=0).model_copy(update={
+        "live": LiveObject(
+            slot=0, local_id=7, x=0, y=0, prev_x=0, prev_y=0, initial_x=0, initial_y=0,
+            facing="S", elevation=0, invisible=False, off_screen=False, moving=False,
+            range_x=0, range_y=0, map_group=0, map_number=0, graphics_id=1, movement_type=0,
+        )
+    })
+    state = _state((
+        npc,
+        _object(8, role="item_ball", x=4, y=4),
+        _object(9, role="npc", x=0, y=4),
+    ))
+    draft = _frame(state)
+    tiles = _tile_options(draft)
+    ids = {o.id for o in tiles}
+    assert len(tiles) == len(ids) == 6
+    assert {"tile:1:0", "tile:3:4"} <= ids
+    assert {"talk:7", "item:8"} <= {
+        o.id for o in draft.options if o.chooseable
+    }
+    assert "talk:9" not in {o.id for o in draft.options}
+    assert all(o.facts["steps"] > 1 for o in tiles)
+
+
+def test_far_option_uses_safe_detour_instead_of_shorter_unknown_path():
+    state = _corridor(((2, 2), (3, 2), (4, 2), (4, 1), (4, 0),
+                       (2, 3), (3, 3), (4, 3)))
+    state = _with_block(state, 3, 2, 0x1001, attributes=((0, 0), (1, 0x3F)))
+    north = next(o for o in _tile_options(_frame(state)) if o.id == "tile:4:0")
+    assert north.executor_args == {"x": 4, "y": 0, "ordinary_land": True}
+    with pytest.raises(TypeError):
+        north.executor_args["ordinary_land"] = False
+    assert north.facts["steps"] == 6
+    assert north.facts["script_tiles"] == 0
+    nav = Navigator(state)
+    assert len(nav.search().path_to((4, 0, 0))) == 4
+
+
+def test_existing_free_swim_tiles_keep_their_ordinary_planning_facts():
+    from test_field_surf_movement import water_state
+
+    tiles = _tile_options(_frame(water_state()))
+    assert tiles
+    assert all(not o.facts.get("forced_movement") for o in tiles)
 
 
 def test_connection_ring_tile_is_not_an_ordinary_walk():
@@ -226,3 +343,96 @@ def test_active_objective_keeps_only_its_own_target_tile():
         _context(_state(()), goal_id=objective.objective_id)
     )
     assert {option.id for option in _tile_options(draft)} == {"tile:3:3"}
+    assert "ordinary_land" not in _tile_options(draft)[0].executor_args
+
+
+def _unsafe_shortcut(kind):
+    state = _corridor(((2, 2), (3, 2), (4, 2), (4, 1), (4, 0),
+                       (2, 3), (3, 3), (4, 3)))
+    if kind == "script":
+        return state.model_copy(update={"coord_events": (CoordEventInfo(
+            index=0, x=3, y=2, elevation=0, var_id=0x4000, var_value=0,
+            script_ptr=0x100, weather_only=False, active=True,
+        ),)})
+    behavior = {"unknown": 0x3F, "ledge": 0x38, "forced": 0x23}[kind]
+    return _with_block(state, 3, 2, 0x1001, attributes=((0, 0), (1, behavior)))
+
+
+def _walk_trace(state, option, *, after_first=None):
+    context = _context(state)
+    macros = FieldMacros()
+    generator = macros.walk_to(StepContext(
+        option=option, args=dict(option.executor_args), frame=None,
+        snapshot=context.snapshot, scene=context.scene,
+    ))
+    positions, buttons = [], []
+    try:
+        step = next(generator)
+        for _ in range(80):
+            assert isinstance(step, Tap)
+            buttons.append(step.buttons)
+            direction = {"up": "N", "down": "S", "left": "W", "right": "E"}[step.buttons]
+            player = state.player
+            x, y = player.avatar_x, player.avatar_y
+            if player.facing == direction:
+                prediction = predict_step(state, direction)
+                assert prediction.walks
+                x, y = prediction.end_xy
+                positions.append((x, y))
+            state = state.model_copy(update={"player": player.model_copy(update={
+                "x": x, "y": y, "avatar_x": x, "avatar_y": y,
+                "save_x": x, "save_y": y, "prev_x": x, "prev_y": y,
+                "facing": direction,
+            })})
+            if len(buttons) == 1 and after_first is not None:
+                state = after_first(state)
+            step = generator.send(Observation(
+                context.snapshot.model_copy(update={"map": state}), context.scene
+            ))
+        pytest.fail("walk did not terminate")
+    except StopIteration:
+        return positions, buttons, macros.ledger
+    finally:
+        generator.close()
+
+
+@pytest.mark.parametrize("kind", ["unknown", "ledge", "script"])
+def test_exploration_executor_follows_safe_detour(kind):
+    state = _unsafe_shortcut(kind)
+    option = next(o for o in _tile_options(_frame(state)) if o.id == "tile:4:0")
+    # Exercise the same serialized arguments accepted by the executor registry.
+    option = Option.model_validate_json(option.model_dump_json())
+    spec = next(s for s in FieldMacros().specs() if s.ref == "field.walk_to")
+    assert spec.check_args(option.executor_args) is None
+    positions, _, ledger = _walk_trace(state, option)
+    assert positions == [(2, 3), (3, 3), (4, 3), (4, 2), (4, 1), (4, 0)]
+    assert not ledger.entries
+
+
+@pytest.mark.parametrize("kind", ["unknown", "ledge", "script", "forced"])
+def test_exploration_executor_stops_when_safe_detour_disappears(kind):
+    state = _unsafe_shortcut(kind)
+    option = next(o for o in _tile_options(_frame(state)) if o.id == "tile:4:0")
+    state = _with_block(state, 2, 3, 0x3FF, attributes=state.grid.attributes)
+    positions, buttons, ledger = _walk_trace(state, option)
+    assert positions == buttons == []
+    assert next(iter(ledger.entries.values())).last_reason.startswith("unreachable:")
+
+
+def test_exploration_rechecks_restriction_after_turn_and_replans():
+    state = _unsafe_shortcut("unknown")
+    option = next(o for o in _tile_options(_frame(state)) if o.id == "tile:4:0")
+    positions, buttons, ledger = _walk_trace(state, option, after_first=lambda st:
+        _with_block(st, 2, 3, 0x1001, attributes=st.grid.attributes))
+    assert positions == []
+    assert len(buttons) == 1  # facing south only; new unknown tile prevents walking
+    assert next(iter(ledger.entries.values())).last_reason.startswith("unreachable:")
+
+
+def test_objective_walk_keeps_default_shortcut():
+    state = _unsafe_shortcut("unknown")
+    option = Option(id="tile:4:0", label="Objective tile", legality="LEGAL",
+                    executor_ref="field.walk_to", executor_args={"x": 4, "y": 0})
+    positions, _, ledger = _walk_trace(state, option)
+    assert positions == [(3, 2), (4, 2), (4, 1), (4, 0)]
+    assert not ledger.entries

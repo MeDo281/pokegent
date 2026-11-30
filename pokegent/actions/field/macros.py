@@ -630,7 +630,7 @@ class FieldMacros:
                 B.WALK_TO,
                 ExecutionKind.INTENT,
                 self.walk_to,
-                args={"x": coord, "y": coord},
+                args={"x": coord, "y": coord, "ordinary_land": Arg(bool, required=False)},
                 allowed_scenes=allowed,
                 **walk_budget,
             ),  # fmt: skip
@@ -3076,6 +3076,7 @@ class FieldMacros:
         reason = ""
         progressed = False
         interaction_started = False
+        ordinary_land = ctx.args.get("ordinary_land") is True
         try:
             target = resolve(state0, N.Navigator(state0))
             if target is None:
@@ -3088,13 +3089,13 @@ class FieldMacros:
             while True:
                 state = walk.state
                 nav = N.Navigator(state)
-                plan = T.plan_target(nav, nav.search(), target)
+                plan = T.plan_target(nav, nav.search(ordinary_land=ordinary_land), target)
                 if plan is None:
                     # reachable once a walking person moves out of the way? then walk up to them
                     # and wait (bounded) instead of giving up before the first step
                     easy = N.Navigator(state, N.Constraints(wanderers=False))
-                    plan = T.plan_target(easy, easy.search(), target)
-                if plan is None:
+                    plan = T.plan_target(easy, easy.search(ordinary_land=ordinary_land), target)
+                if plan is None and not ordinary_land:
                     # Forced movement is a bounded macro transition. Keep static blockers and
                     # water conservative; only the wandering-NPC relaxation is executable here.
                     forced = N.Navigator(state, N.Constraints(wanderers=False, forced=True))
@@ -3107,7 +3108,9 @@ class FieldMacros:
                     )
                     progressed = walk.steps > 0
                     return
-                outcome = yield from self._follow(walk, plan, target, start_map)
+                outcome = yield from self._follow(
+                    walk, plan, target, start_map, ordinary_land=ordinary_land
+                )
                 if outcome == "replan":
                     walk.replans += 1
                     if walk.replans > MAX_REPLANS:
@@ -3351,7 +3354,8 @@ class FieldMacros:
     # -- following one plan ------------------------------------------------------------------------
 
     def _follow(
-        self, walk: _Walk, plan: T.Plan, target: T.Target, start_map: tuple[int, int]
+        self, walk: _Walk, plan: T.Plan, target: T.Target, start_map: tuple[int, int],
+        *, ordinary_land: bool = False,
     ) -> Generator[Step, Observation, str]:
         """Walk ``plan``. Returns ``arrived`` | ``engaged`` | ``replan`` | ``left_map`` |
         ``failed``.
@@ -3370,6 +3374,11 @@ class FieldMacros:
                 move = moves[0]
                 if (player.avatar_x, player.avatar_y) != move.src:
                     return "replan"
+                if ordinary_land:
+                    nav = N.Navigator(state, N.Constraints(wanderers=False))
+                    current = nav.step(nav.start_node(), move.direction)
+                    if current is None or not nav.ordinary_land_move(current[1]):
+                        return "replan"
                 if player.facing != move.direction:
                     obs = yield Tap(
                         BUTTON[move.direction], hold_frames=TURN_HOLD, wait_frames=TURN_WAIT
