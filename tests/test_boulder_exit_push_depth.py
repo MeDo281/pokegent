@@ -115,11 +115,32 @@ def test_a_tile_behind_boulders_gets_a_reach_plan():
     assert isinstance(result, Plan), result
 
 
-def test_boulder_options_offers_a_reach_plan_for_an_unsupported_tile():
+def _offered(options, objective):
     state = _state()
     snapshot = SimpleNamespace(usable=True, player=None, party=(), map=state, bag=())
     out = boulder_options(
-        BoulderPlans(), snapshot=snapshot, state=state, options=[_unsupported_tile(2, Y)],
-        objective=None, graph=None,
+        BoulderPlans(), snapshot=snapshot, state=state, options=options,
+        objective=objective, graph=None,
     )  # fmt: skip
-    assert [o.id for o in out if "reach" in o.id], [o.id for o in out]
+    return [o for o in out if ":reach:" in o.id]
+
+
+def _objective(x, y):
+    return SimpleNamespace(target=SimpleNamespace(map_key=(1, 1), x=x, y=y, npc=None))
+
+
+def test_boulder_options_offers_a_reach_plan_for_the_objective_tile():
+    got = _offered([_unsupported_tile(2, Y)], _objective(2, Y))
+    assert len(got) == 1
+
+
+def test_reach_plan_is_not_offered_for_unrelated_targets_or_without_objective():
+    # Three unrelated NPC-like tiles must not crowd out or fake service of the objective.
+    others = [_unsupported_tile(2, Y), _unsupported_tile(3, Y), _unsupported_tile(4, Y)]
+    assert _offered(others, _objective(9, 9)) == []
+    assert _offered(others, None) == []
+
+
+def test_objective_tile_is_planned_even_behind_many_unrelated_targets():
+    others = [_unsupported_tile(x, Y) for x in (3, 4, 5, 6)] + [_unsupported_tile(2, Y)]
+    assert len(_offered(others, _objective(2, Y))) == 1
