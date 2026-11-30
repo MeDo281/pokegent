@@ -249,6 +249,21 @@ def probe_leaves(probes):
             yield probe
 
 
+#: Internal option ids / navigation edge keys (``strength:2``, ``warp:1:2:3``).
+#: The payload guard refuses them in any text the model sees, so they must never reach the
+#: objective text (live-0375..0382, 2026-11-30: "boulders (strength:2/3)" stopped the player).
+#: Keep in step with ``pokegent.options.models._EDGE_KEY`` (a test pins it).
+INTERNAL_ID_RE = re.compile(
+    r"\b(?:"
+    r"warp:\d+(?::\d+){2,}|"
+    r"move:\d+(?::\d+){3,}:[NSEW]|"
+    r"edge:[NSEW]:\d+:\d+|"
+    r"(?:cut|rock_smash|strength|poke_flute|elevator):\d+|"
+    r"boulder_plan:[A-Za-z0-9_]+:[A-Za-z0-9_:]+"
+    r")\b"
+)
+
+
 class Objective(_Frozen):
     schema_version: Literal["objective/1"] = SCHEMA_VERSION  # type: ignore[assignment]
     objective_id: str = Field(min_length=1, max_length=48)
@@ -319,6 +334,11 @@ class Objective(_Frozen):
         """The id builders and frames carry (``BuildContext.goal_id``): the semantic id only."""
         return self.objective_id
 
+    def safe_rationale(self) -> str:
+        """The rationale as the player may see it: internal ids replaced by plain words. The stored
+        value stays untouched (history equality, length limit)."""
+        return INTERNAL_ID_RE.sub("the matching option", self.rationale)
+
     def summary(self) -> str:
         """One English line for the model-visible context (never contains ids or pointers)."""
         t = self.target
@@ -353,7 +373,7 @@ class Objective(_Frozen):
         if self.kind != "hold" and where:
             text += " " + ", ".join(where)
         if self.rationale:
-            text += f". Why: {self.rationale}"
+            text += f". Why: {self.safe_rationale()}"
         return text
 
 

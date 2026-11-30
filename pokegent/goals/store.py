@@ -32,7 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from pokegent.goals.models import Objective
+from pokegent.goals.models import INTERNAL_ID_RE, Objective
 from pokegent.goals.shop_admission import ShopObservation
 from pokegent.goals.validate import (
     MapDirectory,
@@ -413,8 +413,22 @@ class ObjectiveStore:
             self._signature = None  # force a re-read inside the lock: writers serialise here
             self.poll()
             self._revision_floor = max(self._revision_floor, self._history_revision())
-            verdict = self.validate(data)
             raw = data.model_dump(mode="json") if isinstance(data, Objective) else dict(data)
+            leak = INTERNAL_ID_RE.search(str(raw.get("rationale") or ""))
+            if leak is not None:
+                # Rejected loudly so the coach learns; loading an old file sanitizes instead.
+                reasons = (
+                    Reason(
+                        "internal_id_in_text",
+                        "rationale",
+                        f"rationale contains the internal option id {leak.group(0)!r}: describe it "
+                        "in words (e.g. 'the two Strength boulders'); the player never sees ids",
+                    ),
+                )
+                rev = raw.get("revision") if isinstance(raw.get("revision"), int) else None
+                self._log("rejected", rev, raw.get("objective_id"), reasons, raw)
+                return Proposal(False, reasons, None)
+            verdict = self.validate(data)
             if not verdict.ok or verdict.objective is None:
                 rev = raw.get("revision") if isinstance(raw.get("revision"), int) else None
                 self._log("rejected", rev, raw.get("objective_id"), verdict.reasons, raw)

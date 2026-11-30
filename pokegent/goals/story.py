@@ -158,7 +158,7 @@ class StoryFallback:
         truncated = False
         for key in relevant | ({challenge} if challenge is not None else set()):
             obj = self.nodes[key].objective
-            text = " ".join((obj.rationale or obj.kind).split())
+            text = " ".join((obj.safe_rationale() or obj.kind).split())
             labels[key] = text[:80]
             truncated |= len(text) > 80
 
