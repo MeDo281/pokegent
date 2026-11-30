@@ -25,11 +25,14 @@ from collections.abc import Callable, Iterator, Mapping
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from pokegent.frozen import FrozenMap, freeze
+
+if TYPE_CHECKING:
+    from pokegent.actions.battle.state import BattleBlock
 
 SCHEMA_REV = 1
 TYPE_RE = re.compile(r"^[a-z][a-z_]*(?:\.[a-z][a-z_]*)+$")
@@ -55,6 +58,7 @@ class EventType(str, Enum):
     SCENE_ENTERED = "scene.entered"
     SCENE_UNKNOWN = "scene.unknown"
     SCENE_UNSUPPORTED = "scene.unsupported"
+    # Battle scenes include battle_raw in private event details, never in DecisionFrame.
     OPTIONS_BUILT = "options.built"
     OPTION_REJECTED = "option.rejected"
     DECISION_SYSTEMONE_REQUESTED = "decision.systemone.requested"
@@ -95,6 +99,33 @@ class EventType(str, Enum):
     BATTLE_LOST = "battle.lost"
     BATTLE_FLED = "battle.fled"
     BATTLE_CAUGHT = "battle.caught"
+
+
+def battle_raw_details(block: BattleBlock, snapshot_seq: int) -> dict[str, Any]:
+    """Compact operator-only RAM diagnostics. Never pass this into model-facing facts.
+
+    Match the battle view's chooser/target selection. EnemyPartyInfo currently carries only
+    counts, so foe_party_slot_hp is unavailable; do not substitute a battler's HP for party RAM.
+    """
+    chooser = block.decision_battler
+    player = block.battler_at(chooser) if chooser is not None else None
+    if player is None or player.side != "player":
+        player = block.player
+    foe = block.battler_at(player.battler ^ 1) if player is not None else None
+    if foe is None or foe.side != "opponent" or not foe.present:
+        foe = next(iter(block.opponent_battlers), None)
+    return {
+        "foe": {
+            key: getattr(foe, key)
+            for key in ("battler", "species", "hp", "max_hp", "level", "status1")
+        } if foe is not None else None,
+        "player_active": {
+            key: getattr(player, key) for key in ("battler", "hp", "max_hp")
+        } if player is not None else None,
+        "battle_type_flags": block.type_flags,
+        "kind": block.kind,
+        "snapshot_seq": snapshot_seq,
+    }
 
 
 class EventEnvelope(BaseModel):

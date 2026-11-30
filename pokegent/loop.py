@@ -51,7 +51,7 @@ from pokegent.actions._exec.observation import (
 )
 from pokegent.actions.menu.system_flow.evidence_endgame import null_save_reset
 from pokegent.errors import ErrorCode
-from pokegent.events import EventSink, EventType
+from pokegent.events import EventSink, EventType, battle_raw_details
 from pokegent.frozen import freeze
 from pokegent.games.gen3.firered.reader.schemas import StateSnapshot
 from pokegent.goals.source import ObjectiveSession, is_objective_rejection
@@ -1316,12 +1316,18 @@ class Runner:
     def _emit_options_built(self, perception: Perception) -> None:
         frame = perception.frame
         assert frame is not None
+        battle_details = {}
         if frame.scene_id.startswith("battle."):
             self._last_battle_context = {
                 key: frame.context[key]
                 for key in ("your_pokemon", "opposing_pokemon", "your_party_able_to_battle")
                 if key in frame.context
             }
+            block = getattr(perception.snapshot, "battle", None)
+            if block is not None:
+                battle_details["battle_raw"] = battle_raw_details(
+                    block, perception.snapshot.snapshot_seq
+                )
         self._emit(
             EventType.OPTIONS_BUILT,
             scene_id=frame.scene_id,
@@ -1339,6 +1345,7 @@ class Runner:
                 "snapshot_seq": frame.snapshot_seq,
                 "fingerprint": frame.state_fingerprint,
                 "wrong_verbs": list(perception.wrong_verbs),
+                **battle_details,
             },
         )
 
