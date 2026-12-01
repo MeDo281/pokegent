@@ -1,5 +1,6 @@
 """Fly exposure from a ready outdoor scene without a planner-selected Fly edge."""
 
+import logging
 from types import SimpleNamespace
 
 import pytest
@@ -9,6 +10,9 @@ from test_probe_primitives import snapshot
 from pokegent.actions.field import fly
 from pokegent.actions.field.builder import FieldBuilder
 from pokegent.games.gen3.firered.reader.schemas import FlagSet
+from pokegent.games.gen3.firered.rom.rom_cache import RomDataError
+from pokegent.navigation.graph import NavigationGraph
+from pokegent.navigation.models import CapabilityState, NavigationNode
 from pokegent.options.registry import BuildContext
 from pokegent.state.scenes import SceneResult
 
@@ -217,3 +221,69 @@ def test_kanto_map_still_offers_fly_destinations(destinations, monkeypatch):
     draft = _draft(_snapshot(_outdoor_state()))
     flies = [o.id for o in draft.options if o.id.startswith("fly:")]
     assert flies == ["fly:DemoExit", "fly:DemoLake"]
+
+
+def test_resume_fly_map_on_sevii_map_offers_no_kanto_destination(destinations, monkeypatch):
+    # The Fly map opened on a Sevii map lists only Sevii towns, so the Kanto table is unreachable.
+    _named(monkeypatch, "MtEmber_Exterior")
+    snap = _snapshot(_outdoor_state()).model_copy(
+        update={
+            "ui": SimpleNamespace(
+                valid=True,
+                fly_map=SimpleNamespace(
+                    input_ready=True, cursor_x=1, cursor_y=1, region=0
+                ),
+            )
+        }
+    )
+    ctx = BuildContext(
+        snapshot=snap,
+        scene=SceneResult(scene_id="menu.fly_map", confidence=1, detector="invented"),
+    )
+    draft = FieldBuilder(field_menu=False).build(ctx)
+    assert not [option.id for option in draft.options if option.id.startswith("fly:")]
+    assert [option.id for option in draft.options] == ["cancel"]
+
+
+def test_navigation_fly_edges_on_sevii_map_are_empty(destinations, monkeypatch):
+    state = _outdoor_state()
+    node = NavigationNode(0, 0, 1, 1)
+    caps = CapabilityState(
+        capabilities=frozenset({"fly"}),
+        visited_maps=frozenset({TARGET.map_key, OTHER.map_key}),
+    )
+    graph = NavigationGraph.__new__(NavigationGraph)
+    graph.maps = {TARGET.map_key: state, OTHER.map_key: state}
+
+    _named(monkeypatch, "ViridianCity")
+    assert [edge.stable_key for edge in graph._fly_edges(node, state, caps)] == [
+        "fly:DemoExit",
+        "fly:DemoLake",
+    ]
+
+    _named(monkeypatch, "MtEmber_Exterior")
+    assert graph._fly_edges(node, state, caps) == ()
+
+
+def test_in_sevii_treats_missing_map_data_as_unknown_and_warns_once(monkeypatch, caplog):
+    def missing(group, number):
+        raise RomDataError("missing pret_map_groups.json")
+
+    monkeypatch.setattr(fly.map_names, "map_name", missing)
+    monkeypatch.setattr(fly, "_MISSING_MAP_NAME_WARNED", False)
+    with caplog.at_level(logging.WARNING, logger=fly.__name__):
+        assert fly.in_sevii(0, 0) is False
+        assert fly.in_sevii(0, 0) is False
+    warnings = [
+        record for record in caplog.records if "map name" in record.getMessage().lower()
+    ]
+    assert len(warnings) == 1
+
+
+def test_in_sevii_propagates_unexpected_lookup_errors(monkeypatch):
+    def broken(group, number):
+        raise ValueError("unexpected lookup bug")
+
+    monkeypatch.setattr(fly.map_names, "map_name", broken)
+    with pytest.raises(ValueError):
+        fly.in_sevii(0, 0)

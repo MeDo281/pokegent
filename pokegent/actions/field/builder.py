@@ -393,8 +393,11 @@ class FieldBuilder:
             and isinstance(info.cursor_x, int)
             and isinstance(info.cursor_y, int)
         )
+        # A Fly map opened on a Sevii map lists only Sevii towns, so no Kanto table destination
+        # is reachable from there (same guard as can_fly_here).
+        sevii = current_map_key is not None and fly.in_sevii(*current_map_key)
         options: list[Option] = []
-        if can_select:
+        if can_select and not sevii:
             for destination in fly.visited(snap):
                 if current_map_key is not None and destination.map_key == current_map_key:
                     continue
