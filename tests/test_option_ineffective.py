@@ -36,7 +36,9 @@ def test_three_applied_options_emit_once_and_reach_player_without_changing_legal
             assert option.facts["ineffective_count"] == count
             payload = to_system_one_payload(frame)  # includes assert_payload_clean
             assert f"did nothing {count} times" in payload["criteria"]["tap:b"]
-        assert frame.chooseable_ids() == before.chooseable_ids()
+        assert sorted(frame.chooseable_ids()) == sorted(before.chooseable_ids())
+        if count >= 3:  # an option that did nothing repeatedly sinks to the end, still legal
+            assert frame.chooseable_ids()[-1] == "tap:b"
         raw = h.perceiver.perceive("raw", None, ()).frame
         assert frame.state_fingerprint == raw.state_fingerprint
         assert option.legality == before.get("tap:b").legality
