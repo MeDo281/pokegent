@@ -21,6 +21,7 @@ from pokegent.navigation.models import (
     NavigationTarget,
 )
 from pokegent.navigation.planner import (
+    BLOCKED_SEARCH_TRUNCATED_FACT,
     OBJECTIVE_FRAME_BUDGET_FACT,
     NavigationPlanner,
     next_semantic_edge,
@@ -293,7 +294,10 @@ class NavigationAdapter:
         One bounded search finds a ROM-proven gate after a reachable prefix. The gate remains a
         diagnostic fact, while only edges ending at its source are executable route steps.
         """
-        if plan.cost is not None or plan.route or plan.blocked_route_fact is not None:
+        if plan.cost is not None or plan.route or plan.blocked_route_fact not in (
+            None,
+            BLOCKED_SEARCH_TRUNCATED_FACT,
+        ):
             return plan
         corridor = self.graph.map_route(plan.start.map_key, target.map_key)
         frontier = self.planner.plan_to_corridor_frontier(

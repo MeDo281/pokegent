@@ -469,3 +469,25 @@ def test_objective_budget_keeps_a_reserve_for_the_corridor_frontier(tmp_path):
     assert plan is not None
     assert [edge.stable_key for edge in plan.route] == ["walk:11:8"]
     assert "story var 0x4076 ge 4" in plan.unmet
+
+
+def test_truncated_blocked_search_without_a_frontier_is_not_a_no_path_claim(tmp_path):
+    """When the capped search finds nothing and no corridor gate exists, say it was truncated."""
+    region = [NavigationNode(1, 70, 1, i) for i in range(600)]
+    decoy = (NavigationRequirement("var", "decoy gate", False, "ram"),)
+    edges = [NavigationEdge("decoy:70", START, region[0], "warp", 1, decoy)]
+    edges += [
+        NavigationEdge(f"step:{i}", region[i], region[i + 1], "walk", 1)
+        for i in range(len(region) - 1)
+    ]
+    events = EventLog(tmp_path, "truncated-test")
+    adapter = NavigationAdapter(
+        _FakeGraph(edges, names={(1, 59): "MtMoon_B2F", (1, 60): "MtMoon_B1F"}), events=events
+    )
+
+    plan = adapter.plan(_snapshot(), _resolved(), objective_budget=400)
+    events.close()
+
+    assert plan is not None and plan.route == ()
+    assert "no path known" not in (plan.blocked_route_fact or "")
+    assert "truncated" in plan.blocked_route_fact
