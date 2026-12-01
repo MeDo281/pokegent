@@ -57,7 +57,7 @@ from pokegent.games.gen3.firered.reader.schemas import StateSnapshot
 from pokegent.goals.source import ObjectiveSession, is_objective_rejection
 from pokegent.history import DEFAULT_KEEP, MAX_KEEP, DecisionHistory
 from pokegent.options.diagnostics import bounded_pause_reasons
-from pokegent.options.ineffective import demote_ineffective
+from pokegent.options.ineffective import sink_ineffective
 from pokegent.options.models import (
     AgentHandoffTimeout,
     ChoiceResult,
@@ -801,7 +801,7 @@ class Runner:
                     })}) if option.id in counts else option
                     for option in getattr(frame, name)
                 )
-            updates["options"] = demote_ineffective(updates["options"], counts)
+            updates["options"] = sink_ineffective(updates["options"], counts)
             perception = replace(perception, frame=frame.model_copy(update=updates))
         if perception.snapshot.emulator_frame is not None:
             self._frame_no = perception.snapshot.emulator_frame

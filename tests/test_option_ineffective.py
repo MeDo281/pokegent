@@ -1,4 +1,4 @@
-"""Options that did nothing 3x in the same state gain evidence and leave the chooseable set."""
+"""Applied options with unchanged synthetic state stay legal but gain advisory evidence."""
 
 import pytest
 from test_objective_completion_continue import harness as harness
@@ -7,7 +7,7 @@ from pokegent.actions._exec.models import ActionResult
 from pokegent.errors import ErrorCode
 from pokegent.events import EventEnvelope, EventType
 from pokegent.games.gen3.firered.reader.schemas import BagItem, BagPocket, FlagSet
-from pokegent.options.models import Legality, to_system_one_payload
+from pokegent.options.models import to_system_one_payload
 
 
 def _step(h, option_id="tap:b"):
@@ -21,7 +21,7 @@ def _events(h):
     return [e for e in h.events.events if e.type == "options.ineffective"]
 
 
-def test_three_applied_options_emit_once_and_are_demoted_while_alternatives_remain(harness):
+def test_three_applied_options_emit_once_and_reach_player_without_changing_legality(harness):
     h = harness(amount=999)
     h.session.refresh()
     before = h.runner._perceive().frame
@@ -31,21 +31,17 @@ def test_three_applied_options_emit_once_and_are_demoted_while_alternatives_rema
         if count < 3:
             assert "ineffective" not in option.facts
             assert not _events(h)
-            assert frame.chooseable_ids() == before.chooseable_ids()
-            assert option.legality == before.get("tap:b").legality
         else:
             assert option.facts["ineffective"] is True
-            # a demoted option is rejected by the runner, so the count stops at the threshold
-            assert option.facts["ineffective_count"] == 3
+            assert option.facts["ineffective_count"] == count
             payload = to_system_one_payload(frame)  # includes assert_payload_clean
-            assert "tap:b" not in payload["criteria"]
-            assert "did nothing 3 times" in option.facts["reason"]
-            assert option.legality is Legality.UNAVAILABLE
-            assert frame.chooseable_ids() == tuple(
-                i for i in before.chooseable_ids() if i != "tap:b"
-            )
+            assert f"did nothing {count} times" in payload["criteria"]["tap:b"]
+        assert sorted(frame.chooseable_ids()) == sorted(before.chooseable_ids())
+        if count >= 3:  # an option that did nothing repeatedly sinks to the end, still legal
+            assert frame.chooseable_ids()[-1] == "tap:b"
         raw = h.perceiver.perceive("raw", None, ()).frame
         assert frame.state_fingerprint == raw.state_fingerprint
+        assert option.legality == before.get("tap:b").legality
     assert len(_events(h)) == 1
     assert dict(_events(h)[0].details) == {
         "option_id": "tap:b", "count": 3, "map": (0, 0), "position": (0, 0),
