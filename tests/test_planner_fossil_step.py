@@ -433,3 +433,39 @@ def test_adapter_plan_cache_separates_bounded_and_general_calls(monkeypatch):
     adapter.plan(snap, _resolved())
     assert calls == [True, True]
     assert len(adapter._plan_cache) == 2
+
+
+def test_objective_budget_keeps_a_reserve_for_the_corridor_frontier(tmp_path):
+    """Kindle Road -> Ruby Path (live, 2026-12-01): the blocked search drained the whole budget.
+
+    The only closed gate on the route carries several unmet labels, so the penalised search
+    first expands everything cheaper than the gate, here a large region behind a decoy edge
+    with one unmet label. The corridor frontier needs a few states and must still run, so the
+    agent gets the walk to the gate instead of an empty frame.
+    """
+    gate_requirements = (
+        NavigationRequirement("var", "story var 0x4076 ge 4", False, "ram"),
+        NavigationRequirement("flag", "flag 0x719", False, "ram"),
+    )
+    decoy_requirement = (NavigationRequirement("var", "decoy gate", False, "ram"),)
+    region = [NavigationNode(1, 70, 1, i) for i in range(600)]
+    edges = [
+        NavigationEdge("walk:11:8", START, APPROACH, "walk", 4),
+        NavigationEdge("gate:60", APPROACH, ARRIVAL, "warp", 2, gate_requirements),
+        NavigationEdge("decoy:70", START, region[0], "warp", 1, decoy_requirement),
+    ]
+    edges += [
+        NavigationEdge(f"step:{i}", region[i], region[i + 1], "walk", 1)
+        for i in range(len(region) - 1)
+    ]
+    events = EventLog(tmp_path, "reserve-test")
+    adapter = NavigationAdapter(
+        _FakeGraph(edges, names={(1, 59): "MtMoon_B2F", (1, 60): "MtMoon_B1F"}), events=events
+    )
+
+    plan = adapter.plan(_snapshot(), _resolved(), objective_budget=400)
+    events.close()
+
+    assert plan is not None
+    assert [edge.stable_key for edge in plan.route] == ["walk:11:8"]
+    assert "story var 0x4076 ge 4" in plan.unmet

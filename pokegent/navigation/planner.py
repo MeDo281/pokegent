@@ -25,6 +25,7 @@ from pokegent.navigation.models import (
 OBJECTIVE_FRAME_PLAN_BUDGET = 75_000
 OBJECTIVE_FRAME_BUDGET_FACT = "objective route search budget exhausted"
 TARGET_NOT_WALKABLE_FACT = "target_not_walkable"
+OBJECTIVE_FRONTIER_RESERVE_DIVISOR = 15
 _objective_work: ContextVar[list[int] | None] = ContextVar("objective_work", default=None)
 
 
@@ -127,9 +128,17 @@ class NavigationPlanner:
         if work is not None and (available.exhausted or work[1]):
             return NavigationPlan(start, target, None, explored=work[0],
                                   blocked_route_fact=OBJECTIVE_FRAME_BUDGET_FACT)
+        # The penalised blocked search expands everything cheaper than the closed gate, which can
+        # be the whole world (Kindle Road -> Ruby Path drained 75k expansions on 352 maps).
+        # Keep a reserve so the cheap corridor-frontier search in the adapter still runs.
+        if work is not None:
+            reserve = max(1, work[2] // OBJECTIVE_FRONTIER_RESERVE_DIVISOR)
+            limit = max(1, min(limit, work[2] - work[0] - reserve))
         blocked = self._search(
             start, target, capabilities, live=live, include_unmet=True, limit=limit
         )
+        if work is not None and blocked.exhausted and not work[1] and blocked.route is None:
+            return NavigationPlan(start, target, None, explored=work[0])
         exhausted = available if available.exhausted else blocked if blocked.exhausted else None
         if _objective_work.get() is not None and exhausted is not None:
             return NavigationPlan(start, target, None, explored=_objective_work.get()[0],
