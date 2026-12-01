@@ -788,6 +788,11 @@ profiles:
         address: 0x0809FB70
         source: "earlier AIMD Labs runtime reference: live pokemon-agent b49c8d9 firered/symbols.py CB2_NAMING_SCREEN (claims pret pokefirered.sym 338ec9d95); decomp: static void CB2_NamingScreen (src/naming_screen.c)"
         verified_by: []
+      CB2_OpenRegionMap:
+        address: 0x080C0100
+        source: "pret pokefirered symbols branch pokefirered.sym: 080c0100 l 00000138 CB2_OpenRegionMap; decomp: void CB2_OpenRegionMap (src/region_map.c), loaded by the Fly map before CB2_RegionMap"
+        verified_by:
+          - "live: live-0436/0437 (2026-12-01) saved state sat in gMain.callback2 0x080C0100 while the Fly region map loaded"
       CB2_RegionMap:
         address: 0x080C08B4
         source: "earlier AIMD Labs runtime reference: live pokemon-agent b49c8d9 firered/symbols.py CB2_REGION_MAP (claims pret pokefirered.sym 338ec9d95); decomp: static void CB2_RegionMap (src/region_map.c)"

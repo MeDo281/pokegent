@@ -49,6 +49,15 @@ class FieldDetector:
             if ui is None or not ui.main.valid or not ui.tasks.valid:
                 return None
             callback = ui.main.callback2
+            if callback is not None and callback.name == "CB2_OpenRegionMap":
+                # The region map is still loading its graphics; wait it out instead of
+                # reporting an unknown scene (a restart inside the load escalated 4 runs).
+                return SceneResult(
+                    scene_id=self.scene_id,
+                    confidence=0.9,
+                    busy=True,
+                    evidence={"callback": callback.name, "loading": True},
+                )
             if callback is None or callback.name != "CB2_RegionMap":
                 return None
             task = next((task for task in ui.tasks.active if task.func.name == "Task_FlyMap"), None)
