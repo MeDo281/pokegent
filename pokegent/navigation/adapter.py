@@ -2285,6 +2285,10 @@ def _ferry_destination_rows(graph, current, count, selector):
 
 def _unrouted_ferry_rows(graph, current, count, entries, menu_id):
     """Label the Seagallop menu when the plan has no usable ferry step (nothing is marked)."""
-    if graph is None or entries is not None or menu_id != 0xFF:
+    if graph is None or menu_id != 0xFF:
         return entries
+    if entries is not None and not all(key.startswith("pc:") for key, _label in entries):
+        return entries
+    # Live 2026-12-02: the five-row page 2 of the destination menu was read as the PC menu
+    # (same menu id 255 and row count); on a harbor map those rows are ferry destinations.
     return _ferry_destination_rows(graph, current, count, None) or entries
