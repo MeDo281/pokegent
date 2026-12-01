@@ -349,6 +349,12 @@ class StartPartyBuilder:
                         item_id=item_id,
                     )
                 )
+        if scene == R.START and self.item_options is not None:
+            options.extend(
+                option
+                for option in self.item_options.build(ctx.snapshot, context="field")
+                if "teach_move" in option.facts.get("effect_classes", ())
+            )
         facts = party_facts(ctx.snapshot)
         targets = _training_targets(ctx, _tables_from_env())
         return FrameDraft(
