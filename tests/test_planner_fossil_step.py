@@ -491,3 +491,37 @@ def test_truncated_blocked_search_without_a_frontier_is_not_a_no_path_claim(tmp_
     assert plan is not None and plan.route == ()
     assert "no path known" not in (plan.blocked_route_fact or "")
     assert "truncated" in plan.blocked_route_fact
+
+
+def test_blocked_search_never_takes_more_than_a_third_of_the_objective_budget(tmp_path):
+    """The frontier search needs most of the budget on a live-sized map, not a sliver."""
+    gate = (NavigationRequirement("var", "story var 0x4076 ge 4", False, "ram"),)
+    decoy = (NavigationRequirement("var", "decoy gate", False, "ram"),)
+    region = [NavigationNode(1, 70, 1, i) for i in range(900)]
+    edges = [
+        NavigationEdge("walk:11:8", START, APPROACH, "walk", 4),
+        NavigationEdge("gate:60", APPROACH, ARRIVAL, "warp", 2, gate + gate),
+        NavigationEdge("decoy:70", START, region[0], "warp", 1, decoy),
+    ]
+    edges += [
+        NavigationEdge(f"step:{i}", region[i], region[i + 1], "walk", 1)
+        for i in range(len(region) - 1)
+    ]
+    events = EventLog(tmp_path, "share-test")
+    graph = _FakeGraph(edges, names={(1, 59): "MtMoon_B2F", (1, 60): "MtMoon_B1F"})
+    adapter = NavigationAdapter(graph, events=events)
+    calls = []
+    original = adapter.planner.plan_to_corridor_frontier
+
+    def spy(*args, **kwargs):
+        from pokegent.navigation.planner import objective_frame_budget_state
+
+        calls.append(objective_frame_budget_state()[0])
+        return original(*args, **kwargs)
+
+    adapter.planner.plan_to_corridor_frontier = spy
+    plan = adapter.plan(_snapshot(), _resolved(), objective_budget=1200)
+    events.close()
+
+    assert plan is not None and [e.stable_key for e in plan.route] == ["walk:11:8"]
+    assert calls and calls[0] <= 1200 // 3 + 50  # blocked search + available stayed in a third
