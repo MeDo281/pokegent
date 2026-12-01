@@ -192,7 +192,16 @@ def classify(snapshot: StateSnapshot) -> Verdict | None:
     # ``script.native`` is only set while the script mode is native, so it cannot be stale.
     if script.native is not None and script.native.name in MESSAGE_BOX_WAITS:
         return None
-    if script.running or script.controls_locked:
+    # A bytecode script parked in waitstate with the controls already released does not take input
+    # away: the game's own overworld loop reads the pad while it waits (live-0415..0422: a Rock
+    # Smash battle ended and the script stayed in waitstate; the player could walk).
+    parked = (
+        script.running is True
+        and script.status_name == "waiting"
+        and script.mode_name == "bytecode"
+        and not script.controls_locked
+    )
+    if (script.running and not parked) or script.controls_locked:
         # a script (cutscene, trainer approach, scripted walk) holds the controls
         # a trainer approach is a RUNNING script with the controls locked and no fade; a locked
         # fade-in with a trainer standing in line (pre-30fps-cadence) is an ordinary arrival

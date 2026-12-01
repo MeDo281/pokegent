@@ -1,11 +1,13 @@
-"""live-0417/0418 (2026-12-01): a field script waits (waitstate after a Rock Smash encounter, script
-pointer inside EventScript_UseRockSmash) with the controls NOT locked, no printer and only ambient
-tasks (Task_RunPerStepCallback, Task_RunTimeBasedEvents, Task_WeatherMain). No detector claimed it,
-the runner escalated unknown_scene five times and the unit went down."""
+"""live-0415..0422 (2026-12-01): a Rock Smash battle ended and the field script stayed in waitstate
+(script pointer inside EventScript_UseRockSmash) with the controls NOT locked, no printer and only
+ambient tasks (Task_RunPerStepCallback, Task_RunTimeBasedEvents, Task_WeatherMain). No detector
+claimed it (unknown_scene x5); a busy claim never resolved (BUSY_STUCK). The game reads the pad in
+that state, so it is a normal controllable field."""
 
 from test_field_start_menu_entry import _snap, _ui
 
-from pokegent.actions.menu.dialog import evidence as E
+from pokegent.actions.field import evidence as FE
+from pokegent.actions.menu.dialog import evidence as DE
 
 AMBIENT = [
     {"slot": s, "func": {"ptr": ptr, "name": None, "verified": False}, "priority": 80,
@@ -25,13 +27,15 @@ def _snap_with_script(**script):
     return _snap(ui=ui)
 
 
-def test_unlocked_waiting_bytecode_script_is_a_busy_wait_not_unknown():
-    verdict = E.classify(_snap_with_script())
+def test_parked_unlocked_waiting_script_is_a_free_field():
+    verdict = FE.classify(_snap_with_script())
     assert verdict is not None
-    assert verdict.scene_id == E.SCRIPTED_MOVEMENT
-    assert verdict.busy
+    assert verdict.scene_id == FE.FREE
+    assert not verdict.busy
+    assert DE.classify(_snap_with_script()) is None  # no competing busy claim
 
 
-def test_finished_or_running_free_field_is_not_claimed_by_this_wait():
-    assert E.classify(_snap_with_script(running=False, status=0, status_name="shutdown")) is None
-    assert E.classify(_snap_with_script(status=2, status_name="running")) is None
+def test_locked_or_running_scripts_still_hold_the_field():
+    assert FE.classify(_snap_with_script(controls_locked=True)) is None
+    assert FE.classify(_snap_with_script(status=2, status_name="running")) is None
+    assert FE.classify(_snap_with_script(mode=2, mode_name="native")) is None
