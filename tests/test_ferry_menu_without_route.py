@@ -68,16 +68,34 @@ def test_page_two_offers_five_island_without_a_ferry_plan():
     )
 
 
+def test_pc_rows_on_a_harbor_are_the_ferry_page_not_the_pc_menu():
+    """Live 2026-12-02 (live-0449 seq 26-36): page 2 (five rows) came back as pc:bill..pc:log_off
+    and the decider's pc:log_off pressed Exit."""
+    pc = (
+        ("pc:bill", "Bill's PC"), ("pc:player", "Player's PC"), ("pc:oak", "Oak's PC"),
+        ("pc:hall_of_fame", "Hall of Fame"), ("pc:log_off", "Log Off"),
+    )  # fmt: skip
+    rows = NavigationAdapter.ferry_menu_entries(_fake(), _snapshot(), None, 5, pc, menu_id=0xFF)
+
+    assert rows[1] == ("ferry:5", "Five Island")
+    assert rows[-1] == ("ferry:exit", "Exit")
+
+
 def test_other_menus_and_known_rows_are_left_alone():
     known = (("pc:bill", "Bill's PC"),) * 5
+    off_harbor = SimpleNamespace(player=SimpleNamespace(map_group=1, map_num=1), ui=None)
     assert (
-        NavigationAdapter.ferry_menu_entries(_fake(), _snapshot(), None, 5, known, menu_id=0xFF)
+        NavigationAdapter.ferry_menu_entries(_fake(), off_harbor, None, 5, known, menu_id=0xFF)
         == known
+    )
+    other = (("choice:0", "Yes"),) * 5
+    assert (
+        NavigationAdapter.ferry_menu_entries(_fake(), _snapshot(), None, 5, other, menu_id=0xFF)
+        == other
     )
     assert (
         NavigationAdapter.ferry_menu_entries(_fake(), _snapshot(), None, 6, None, menu_id=7) is None
     )
-    off_harbor = SimpleNamespace(player=SimpleNamespace(map_group=1, map_num=1), ui=None)
     assert (
         NavigationAdapter.ferry_menu_entries(_fake(), off_harbor, None, 5, None, menu_id=0xFF)
         is None
