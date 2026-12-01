@@ -1431,13 +1431,15 @@ class NavigationAdapter:
     ) -> tuple[tuple[str, str], ...] | None:
         """Label the live ferry menu and mark only the destination selected by the plan."""
         plan = self.plan(snapshot, resolved)
-        if plan is None:
-            return entries
         current = (
             (snapshot.player.map_group, snapshot.player.map_num)
             if snapshot.player is not None
             else None
         )
+        if plan is None:
+            return _unrouted_ferry_rows(
+                getattr(self, "graph", None), current, count, entries, menu_id
+            )
         ferry = next(
             (
                 edge
@@ -1447,7 +1449,9 @@ class NavigationAdapter:
             None,
         )
         if ferry is None:
-            return entries
+            return _unrouted_ferry_rows(
+                getattr(self, "graph", None), current, count, entries, menu_id
+            )
         target = ferry.target_dict()
         script = getattr(getattr(snapshot, "ui", None), "script", None)
         expected_pc = target.get("menu_pc")
@@ -1474,39 +1478,7 @@ class NavigationAdapter:
             or count not in {5, 6}
         ):
             return entries
-        origin = next(
-            (
-                value
-                for value, (group, number, _warp, _x, _y) in self.graph._seagallop_warps
-                if (group, number) == current
-            ),
-            None,
-        )
-        if origin is None:
-            return entries
-        candidates = (
-            list(range(0, 5) if origin < 5 else range(0, 4))
-            if count == 6
-            else list(range(5, 8))
-            if origin < 5
-            else list(range(4, 8))
-        )
-        destinations = [value for value in candidates if value != origin]
-        if len(destinations) != count - 2:
-            return entries
-        rows = []
-        for value in destinations:
-            destination = dict(self.graph._seagallop_warps).get(value)
-            state = self.graph.state(destination[:2]) if destination is not None else None
-            if state is None:
-                return entries
-            key = f"ferry:{value}"
-            if value == selector:
-                key = f"route:{key}"
-            rows.append((key, state.identity.name.replace("_", " ")))
-        more_key = "route:ferry:more" if selector not in destinations else "ferry:more"
-        rows.extend(((more_key, "Other destinations"), ("ferry:exit", "Exit")))
-        return tuple(rows)
+        return _ferry_destination_rows(self.graph, current, count, selector) or entries
 
     def _use_live_elevator_exit(
         self, snapshot, plan: NavigationPlan, options: list[Option]
@@ -2261,3 +2233,58 @@ class NavigationAdapter:
             return (target.get("x"), target.get("y")) == (end.x, end.y)
         at = target.get("at")
         return isinstance(at, (tuple, list)) and tuple(at) == (end.x, end.y)
+
+
+def _ferry_destination_rows(graph, current, count, selector):
+    """Rows of the dynamic Seagallop destination menu (multichoice 255), or None.
+
+    DrawSeagallopDestinationMenu (pret): page 0 lists Vermilion..Three (origin removed) plus
+    Other and Exit (6 rows when the origin is below Four, else 6 rows Vermilion..Three); page 1
+    lists Four..Six or Five..Seven (origin removed) plus Other and Exit (5 rows).
+    """
+    if not isinstance(selector, int) and selector is not None:
+        return None
+    if current is None or count not in {5, 6}:
+        return None
+    origin = next(
+        (
+            value
+            for value, (group, number, _warp, _x, _y) in graph._seagallop_warps
+            if (group, number) == current
+        ),
+        None,
+    )
+    if origin is None:
+        return None
+    candidates = (
+        list(range(0, 5) if origin < 5 else range(0, 4))
+        if count == 6
+        else list(range(5, 8))
+        if origin < 5
+        else list(range(4, 8))
+    )
+    destinations = [value for value in candidates if value != origin]
+    if len(destinations) != count - 2:
+        return None
+    warps = dict(graph._seagallop_warps)
+    rows = []
+    for value in destinations:
+        destination = warps.get(value)
+        state = graph.state(destination[:2]) if destination is not None else None
+        if state is None:
+            return None
+        key = f"ferry:{value}"
+        if value == selector:
+            key = f"route:{key}"
+        rows.append((key, state.identity.name.replace("_", " ")))
+    routed_more = selector is not None and selector not in destinations
+    more_key = "route:ferry:more" if routed_more else "ferry:more"
+    rows.extend(((more_key, "Other destinations"), ("ferry:exit", "Exit")))
+    return tuple(rows)
+
+
+def _unrouted_ferry_rows(graph, current, count, entries, menu_id):
+    """Label the Seagallop menu when the plan has no usable ferry step (nothing is marked)."""
+    if graph is None or entries is not None or menu_id != 0xFF:
+        return entries
+    return _ferry_destination_rows(graph, current, count, None) or entries
