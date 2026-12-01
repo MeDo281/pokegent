@@ -596,4 +596,22 @@ def classify(snapshot: StateSnapshot, text: DialogText | None = None) -> Verdict
             mode=script.mode_name,
             moving=fe.moving,
         )
+    if (
+        script.running is True
+        and script.status_name == "waiting"
+        and script.mode_name == "bytecode"
+        and cb in U.FIELD_CALLBACKS
+    ):
+        # A bytecode script blocked in waitstate/waitmovement with the controls already released
+        # and nothing on screen (live-0417/0418: waitstate after a Rock Smash encounter, only the
+        # ambient field tasks active). Nothing to read or press: wait for the game to resume it.
+        return v(
+            SCRIPTED_MOVEMENT,
+            0.6,
+            True,
+            script=script.status_name,
+            mode=script.mode_name,
+            moving=fe.moving,
+            phase="script_waiting_unlocked",
+        )
     return None
