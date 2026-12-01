@@ -62,7 +62,7 @@ DIRECTIONS: tuple[Facing, ...] = ("N", "S", "W", "E")
 MAX_STATES = 4000  # expanded search states per goal
 EXIT_STATES = 400  # the blind (heuristic-free) search for "an exit becomes reachable" (few pushes)
 MAX_DEPTH = 3  # switch plans composed for one exit goal
-MAX_EXIT_PUSHES = 8  # pushes in one blind exit plan (Mt Ember Exterior needs 6)
+MAX_EXIT_PUSHES = 12  # pushes in one blind exit plan (Mt Ember Exterior needs 6, Ruby Path B3F 11)
 
 Node = tuple[int, int, int]
 Tile = tuple[int, int]
@@ -533,10 +533,10 @@ class BoulderWorld:
                 )
         return NoPlan(goal, "unsolvable", expanded)
 
-    def _keeps_alive(self, pos: tuple[int, ...], pushed: int, region: _Region, stand: Node) -> bool:
-        """Every displaced boulder other than the pushed one must stay retained while the
-        player stands
-        on the push tile (the player walks there; the pushed boulder is next to it)."""
+    def _unretained(self, pos: tuple[int, ...], pushed: int, stand: Node) -> list[int]:
+        """Displaced boulders other than the pushed one that the player's walk to ``stand`` leaves
+        outside the retention box: the game respawns them on their template tile."""
+        out = []
         for j, p in enumerate(pos):
             if j == pushed or p < 0:
                 continue
@@ -544,8 +544,14 @@ class BoulderWorld:
             if tile in self.buttons:
                 continue  # pinned by its switch script (copyobjectxytoperm): the template tile moved too  # noqa: E501
             if tile != self.templates[j] and not retained((stand[0], stand[1]), tile):
-                return False
-        return True
+                out.append(j)
+        return out
+
+    def _keeps_alive(self, pos: tuple[int, ...], pushed: int, region: _Region, stand: Node) -> bool:
+        """Every displaced boulder other than the pushed one must stay retained while the
+        player stands
+        on the push tile (the player walks there; the pushed boulder is next to it)."""
+        return not self._unretained(pos, pushed, stand)
 
     def _finish(self, goal: Goal, trail: tuple[Push, ...], states: int) -> Plan:
         opens = tuple(p.dst for p in trail if p.effect == "switch")
@@ -700,8 +706,6 @@ class BoulderWorld:
             if len(trail) >= MAX_EXIT_PUSHES:
                 continue
             for i, d, new_code, stand, effect in self.pushes(msk, pos, region):
-                if not self._keeps_alive(pos, i, region, stand):
-                    continue
                 x, y = self.tile(pos[i])
                 vx, vy = K.VECTOR[d]
                 dst = (x + vx, y + vy)
@@ -709,6 +713,18 @@ class BoulderWorld:
                     self.ids[i], d, (x, y), dst, (stand[0], stand[1]), region.dist[stand], effect
                 )
                 new_pos = pos[:i] + (new_code,) + pos[i + 1 :]
+                # An exit plan does not need an earlier displaced boulder to stay displaced: the
+                # player walks away and the game respawns it on its template tile (Ruby Path B3F:
+                # the boulder that lets the player out of the arrival pocket resets, then the
+                # corridor boulder is pushed). Model the respawn instead of pruning the push.
+                lost = self._unretained(pos, i, stand)
+                if lost:
+                    resets = {j: self.code(self.templates[j]) for j in lost}
+                    kept = {q for j, q in enumerate(new_pos) if q >= 0 and j not in resets}
+                    stand_code = self.code((stand[0], stand[1]))
+                    if any(code in kept or code == stand_code for code in resets.values()):
+                        continue
+                    new_pos = tuple(resets.get(j, q) for j, q in enumerate(new_pos))
                 new_mask = self._opened_after(msk, dst) if effect == "switch" else msk
                 counter += 1
                 heapq.heappush(
