@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Iterable
 
@@ -11,7 +12,11 @@ from pokegent.games.gen3 import mechanics_ids as I
 from pokegent.games.gen3.firered.maps import map_names
 from pokegent.games.gen3.firered.maps.map_schema import MapState
 from pokegent.games.gen3.firered.reader.schemas import StateSnapshot
+from pokegent.games.gen3.firered.rom.rom_cache import RomDataError
 from pokegent.local_data import LocalDataError, read_data
+
+LOGGER = logging.getLogger(__name__)
+
 
 FLY_MOVE_ID = I.MOVE_FLY
 HM02_ITEM_ID = 340
@@ -126,6 +131,21 @@ SEVII_MAP_PREFIXES = frozenset({
 })
 
 
+#: Set once after the first missing map-index lookup so the warning is not repeated per frame.
+_MISSING_MAP_NAME_WARNED = False
+
+
+def _warn_missing_map_name(exc: BaseException) -> None:
+    global _MISSING_MAP_NAME_WARNED
+    if _MISSING_MAP_NAME_WARNED:
+        return
+    _MISSING_MAP_NAME_WARNED = True
+    LOGGER.warning(
+        "Map name lookup failed (%s); Sevii Fly guard cannot tell the region and allows Fly",
+        exc,
+    )
+
+
 def in_sevii(group: int, number: int) -> bool:
     """True for a Sevii Islands map.
 
@@ -134,7 +154,9 @@ def in_sevii(group: int, number: int) -> bool:
     """
     try:
         name = map_names.map_name(group, number)
-    except Exception:
+    except RomDataError as exc:
+        # Missing local map-index data: degrade to the pre-guard behaviour once, visibly.
+        _warn_missing_map_name(exc)
         return False
     return bool(name) and name.split("_", 1)[0] in SEVII_MAP_PREFIXES
 
