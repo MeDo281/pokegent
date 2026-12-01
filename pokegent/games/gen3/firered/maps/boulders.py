@@ -721,7 +721,8 @@ class BoulderWorld:
                 if lost:
                     resets = {j: self.code(self.templates[j]) for j in lost}
                     kept = {q for j, q in enumerate(new_pos) if q >= 0 and j not in resets}
-                    if any(code in kept for code in resets.values()):
+                    stand_code = self.code((stand[0], stand[1]))
+                    if any(code in kept or code == stand_code for code in resets.values()):
                         continue
                     new_pos = tuple(resets.get(j, q) for j, q in enumerate(new_pos))
                 new_mask = self._opened_after(msk, dst) if effect == "switch" else msk
