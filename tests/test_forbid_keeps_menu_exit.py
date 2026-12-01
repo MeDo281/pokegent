@@ -26,7 +26,8 @@ def test_forbidden_pc_menu_still_offers_log_off():
     log_off = _pc_entry("pc:log_off", menu_kind="exit")
     cancel = _pc_entry("cancel_choice", menu_kind="exit")
 
-    out = {o.id: o for o in (BuilderRegistry._apply_forbidden(o, ("pc",)) for o in (bill, log_off, cancel))}
+    options = (bill, log_off, cancel)
+    out = {o.id: BuilderRegistry._apply_forbidden(o, ("pc",)) for o in options}
 
     assert out["pc:bill"].legality is Legality.UNAVAILABLE
     assert out["pc:log_off"].legality is Legality.LEGAL
