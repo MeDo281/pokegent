@@ -281,7 +281,8 @@ class BuilderRegistry:
     @staticmethod
     def _is_escape(option: Option) -> bool:
         """Whether the builder says this option exits the current menu/dialog."""
-        return option.facts.get("escape") is True
+        facts = option.facts
+        return facts.get("escape") is True or facts.get("menu_kind") == "exit"
 
     @classmethod
     def _apply_forbidden(cls, option: Option, forbidden: tuple[str, ...]) -> Option:
