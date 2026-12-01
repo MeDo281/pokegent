@@ -26,6 +26,9 @@ OBJECTIVE_FRAME_PLAN_BUDGET = 75_000
 OBJECTIVE_FRAME_BUDGET_FACT = "objective route search budget exhausted"
 TARGET_NOT_WALKABLE_FACT = "target_not_walkable"
 OBJECTIVE_FRONTIER_RESERVE_DIVISOR = 15
+# The penalised blocked search may use at most this share of the objective budget; live
+# (Kindle Road -> Ruby Path, 2026-12-01) a 1/15 reserve was too small for the frontier search.
+OBJECTIVE_BLOCKED_SHARE_DIVISOR = 3
 BLOCKED_SEARCH_TRUNCATED_FACT = "blocked route search truncated to keep the frontier reserve"
 _objective_work: ContextVar[list[int] | None] = ContextVar("objective_work", default=None)
 
@@ -134,7 +137,14 @@ class NavigationPlanner:
         # Keep a reserve so the cheap corridor-frontier search in the adapter still runs.
         if work is not None:
             reserve = max(1, work[2] // OBJECTIVE_FRONTIER_RESERVE_DIVISOR)
-            limit = max(1, min(limit, work[2] - work[0] - reserve))
+            limit = max(
+                1,
+                min(
+                    limit,
+                    work[2] - work[0] - reserve,
+                    work[2] // OBJECTIVE_BLOCKED_SHARE_DIVISOR,
+                ),
+            )
         blocked = self._search(
             start, target, capabilities, live=live, include_unmet=True, limit=limit
         )
