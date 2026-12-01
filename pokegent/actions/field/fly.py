@@ -116,9 +116,37 @@ def forget_candidates(snapshot: StateSnapshot, slot: int, tables=None) -> tuple[
     return tuple(row[3] for row in sorted(rows))
 
 
+#: pret map-name prefixes (text before the first underscore) of every Sevii Islands map.
+SEVII_MAP_PREFIXES = frozenset({
+    "OneIsland", "TwoIsland", "ThreeIsland", "FourIsland", "FiveIsland", "SixIsland", "SevenIsland",
+    "MtEmber", "NavelRock", "BirthIsland", "IcefallCave", "RocketWarehouse", "TanobyRuins",
+    "BerryForest", "LostCave", "AlteringCave", "PatternBush", "DottedHole", "RuinValley",
+    "WaterLabyrinth", "ResortGorgeous", "TrainerTower", "SevaultCanyon", "BondBridge",
+    "KindleRoad", "TreasureBeach", "CapeBrink", "GreenPath", "OutcastIsland", "MemorialPillar",
+})
+
+
+def in_sevii(group: int, number: int) -> bool:
+    """True for a Sevii Islands map.
+
+    FireRed's Fly map from there lists only Sevii towns, while the local destination table is
+    Kanto-only, so no table destination is reachable by Fly from Sevii.
+    """
+    try:
+        name = map_names.map_name(group, number)
+    except Exception:
+        return False
+    return bool(name) and name.split("_", 1)[0] in SEVII_MAP_PREFIXES
+
+
 def can_fly_here(state: MapState) -> bool:
-    """Return true only for a verified outdoor map where FireRed permits Fly."""
-    return state.identity.identity_verified and state.identity.map_type in FLY_MAP_TYPES
+    """True only for a verified outdoor map from which Fly can reach a table destination."""
+    identity = state.identity
+    return (
+        identity.identity_verified
+        and identity.map_type in FLY_MAP_TYPES
+        and not in_sevii(identity.group, identity.number)
+    )
 
 
 def visited(snapshot: StateSnapshot) -> tuple[FlyDestination, ...]:

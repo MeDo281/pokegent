@@ -194,3 +194,26 @@ def test_resume_fly_map_refuses_unreadable_cursor(destinations):
     )
     with pytest.raises(RuntimeError, match="not RAM-verified"):
         next(FieldMacros().resume_fly_map(ctx))
+
+
+def _named(monkeypatch, name):
+    monkeypatch.setattr(fly.map_names, "map_name", lambda group, number: name)
+
+
+def test_sevii_map_offers_no_kanto_fly_destination(destinations, monkeypatch):
+    # The Fly map of a Sevii map only shows the Sevii islands; the destination table is Kanto.
+    for name in ("MtEmber_Exterior", "OneIsland_KindleRoad", "ThreeIsland_BondBridge"):
+        _named(monkeypatch, name)
+        state = _outdoor_state()
+        snap = _snapshot(state)
+        assert fly.capability(snap, state)["available"] is False
+        assert not fly.can_launch(state)
+        assert fly.offered_destinations(snap, state) == ()
+        assert not [o.id for o in _draft(snap).options if o.id.startswith("fly:")]
+
+
+def test_kanto_map_still_offers_fly_destinations(destinations, monkeypatch):
+    _named(monkeypatch, "ViridianCity")
+    draft = _draft(_snapshot(_outdoor_state()))
+    flies = [o.id for o in draft.options if o.id.startswith("fly:")]
+    assert flies == ["fly:DemoExit", "fly:DemoLake"]
