@@ -1330,41 +1330,46 @@ class NavigationGraph:
             or (direction == "E" and node.x == w - 1)
         ):
             return None
-        conn = next((row for row in state.connections if row.direction == direction), None)
-        if conn is None:
-            return None
-        dest = self._state_for((conn.dest_group, conn.dest_number), capabilities)
-        if dest is None:
-            return None
-        if direction == "N":
-            point = (node.x - conn.offset, dest.layout.height - 1)
-        elif direction == "S":
-            point = (node.x - conn.offset, 0)
-        elif direction == "W":
-            point = (dest.layout.width - 1, node.y - conn.offset)
-        else:
-            point = (0, node.y - conn.offset)
-        if not self._inside(dest, *point):
-            return None
-        dest_info = self.provider.behavior_info(dest.behavior(*point))
-        if dest.collision(*point):
-            return None
-        needs = ()
-        kind = "connection"
-        if dest_info.surfable:
-            needs = (requirement("surf", capabilities),)
-            kind = "surf"
-        destination = self.node((conn.dest_group, conn.dest_number), *point)
-        return NavigationEdge(
-            f"edge:{direction}:{conn.dest_group}:{conn.dest_number}",
-            node,
-            destination,
-            kind,
-            2,
-            needs,
-            direction,
-            (("kind", "edge"), ("edge_dir", direction), ("dest", destination.map_key)),
-        )
+        # Several connections may abut the same border at different offsets along it
+        # (Six Island Water Path: west edges at y 0/40/80 -> Green Path, Six Island,
+        # Ruin Valley).  Pinning only the first same-direction connection would drop
+        # every later seam, so choose the connection whose computed destination tile
+        # actually lies inside its destination map.  Exactly one spans any given tile,
+        # so first match in ROM order matches the ROM geometry (#503).
+        for conn in (row for row in state.connections if row.direction == direction):
+            dest = self._state_for((conn.dest_group, conn.dest_number), capabilities)
+            if dest is None:
+                continue
+            if direction == "N":
+                point = (node.x - conn.offset, dest.layout.height - 1)
+            elif direction == "S":
+                point = (node.x - conn.offset, 0)
+            elif direction == "W":
+                point = (dest.layout.width - 1, node.y - conn.offset)
+            else:
+                point = (0, node.y - conn.offset)
+            if not self._inside(dest, *point):
+                continue
+            dest_info = self.provider.behavior_info(dest.behavior(*point))
+            if dest.collision(*point):
+                continue
+            needs = ()
+            kind = "connection"
+            if dest_info.surfable:
+                needs = (requirement("surf", capabilities),)
+                kind = "surf"
+            destination = self.node((conn.dest_group, conn.dest_number), *point)
+            return NavigationEdge(
+                f"edge:{direction}:{conn.dest_group}:{conn.dest_number}",
+                node,
+                destination,
+                kind,
+                2,
+                needs,
+                direction,
+                (("kind", "edge"), ("edge_dir", direction), ("dest", destination.map_key)),
+            )
+        return None
 
     def _warp_edge(
         self,
