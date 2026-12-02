@@ -270,15 +270,11 @@ def _edge_seam(state: MapState, conn) -> tuple[int, int]:
     # 80..88 map into a Ruin Valley wall).  Pinning the raw offset would put the seam on an
     # un-crossable wall, so plan_target's move.src == seam check fails and the edge option is
     # dropped.  When the avatar already stands on a row of this connection's span, use that row.
-    offsets = sorted(
-        c.offset for c in state.connections
-        if c.direction == side and c.offset > conn.offset
-    )
-    end = offsets[0] if offsets else _edge_extent(state, side)
+    start, end = _edge_span(state, side, conn.offset)
     p = state.player
     if p is not None:
         pave = p.avatar_y if side in ("W", "E") else p.avatar_x
-        if conn.offset <= pave < end:
+        if start <= pave < end:
             along = pave
     if side == "W":
         return (0, along)
@@ -289,6 +285,21 @@ def _edge_seam(state: MapState, conn) -> tuple[int, int]:
     if side == "S":
         return (along, height - 1)
     return (0, 0)
+
+
+def _edge_span(state: MapState, side: str, offset: int) -> tuple[int, int]:
+    """The half-open along-edge span ``[offset, end)`` this connection owns.
+
+    Same-direction connections are disjoint on one border (graph.py ``_connection_edge``
+    attributes each ring tile to the one whose destination tile lies inside its map), so
+    the next larger offset starts the neighbour's span and the edge extent closes the
+    last.  ``plan_target`` uses this to accept any real crossing of the connection
+    instead of only the single pinned seam tile, which can be a rock (#505)."""
+    offsets = sorted(
+        c.offset for c in state.connections
+        if c.direction == side and c.offset > offset
+    )
+    return offset, (offsets[0] if offsets else _edge_extent(state, side))
 
 
 def _edge_extent(state: MapState, side: str) -> int:
@@ -309,6 +320,7 @@ def edge_targets(state: MapState) -> list[Target]:
         dest = pretty_map_name(conn.dest_name)
         side = {"N": "north", "S": "south", "W": "west", "E": "east"}[conn.direction]
         seam = _edge_seam(state, conn)
+        span_start, span_end = _edge_span(state, conn.direction, conn.offset)
         out.append(
             Target(
                 f"edge:{conn.direction}:{conn.dest_group}:{conn.dest_number}",
@@ -323,6 +335,8 @@ def edge_targets(state: MapState) -> list[Target]:
                     "dest": [conn.dest_group, conn.dest_number],
                     "dest_name": dest,
                     "offset": conn.offset,
+                    "span_start": span_start,
+                    "span_end": span_end,
                     "seam_x": seam[0],
                     "seam_y": seam[1],
                 },
@@ -654,16 +668,33 @@ def plan_target(nav: N.Navigator, search: N.Search, target: Target) -> Plan | No
     """Cheapest way to the target on ``search``; ``None`` if no approach is reachable."""
     best: tuple[int, Plan] | None = None
     if target.final == "edge":
+        # Prefer the pinned seam tile when a real crossing sits exactly there (it names the
+        # one tile _edge_seam resolved for this connection), but never let a rock/unwalkable
+        # pinned tile hide the connection: fall back to any crossing inside the connection's
+        # half-open span on the same edge (#505).
+        pinned: tuple[int, Plan] | None = None
+        span_start = target.info.get("span_start")
+        span_end = target.info.get("span_end")
         for node, cost in search.cost.items():
             move = (search.parent.get(node) or (None, None))[1]
             if move is None or move.connection != target.edge:
                 continue
-            if target.at is not None and move.src != target.at:
+            if target.at is not None and move.src == target.at:
+                moves = search.path_to(node)
+                plan = Plan(target, moves, Approach(move.dst, None), cost, None)
+                if pinned is None or (cost, len(moves)) < (pinned[0], pinned[1].length):
+                    pinned = (cost, plan)
                 continue
+            if span_start is not None and span_end is not None:
+                along = move.src[1] if target.edge in ("W", "E") else move.src[0]
+                if not (span_start <= along < span_end):
+                    continue
             moves = search.path_to(node)
             plan = Plan(target, moves, Approach(move.dst, None), cost, None)
             if best is None or (cost, len(moves)) < (best[0], best[1].length):
                 best = (cost, plan)
+        if pinned is not None:
+            return pinned[1]
         return best[1] if best else None
 
     facing_now = nav.state.player.facing if nav.state.player else None
