@@ -40,7 +40,7 @@ from pokegent.actions._exec.models import (
 )
 from pokegent.actions._exec.registry import Arg, ExecutorSpec, StepContext
 from pokegent.actions.field import builder as B
-from pokegent.actions.field import cut_door, fieldmenu, fishing, fly
+from pokegent.actions.field import cut_door, fieldmenu, fishing, fly, thin_ice
 from pokegent.actions.field import evidence as E
 from pokegent.actions.field import nav as N
 from pokegent.actions.field import targets as T
@@ -51,6 +51,7 @@ from pokegent.actions.menu.dialog.prompts import PromptPolicy
 from pokegent.actions.menu.system_flow import moves as system_moves
 from pokegent.actions.menu.system_flow import refs as system_refs
 from pokegent.games.gen3.firered.maps import map_constants as K
+from pokegent.games.gen3.firered.maps.map_behaviors import behavior_info
 from pokegent.games.gen3.firered.maps.map_motion import predict_step, traverse_forced
 from pokegent.games.gen3.firered.maps.map_schema import MapState
 from pokegent.games.gen3.moves.learn import confirm_learning
@@ -700,6 +701,25 @@ class FieldMacros:
                     "direction": Arg(str, choices=("N",)),
                     "party_slot": Arg(int, min=0, max=5),
                     "move_id": Arg(int, min=1, max=354),
+                },
+                allowed_scenes=allowed,
+                max_inputs=500,
+                max_frames=9000,
+                settle_frames=900,
+                settle_wall_s=90.0,
+            ),  # fmt: skip
+            ExecutorSpec(
+                thin_ice.BREAK_ICE,
+                ExecutionKind.MACRO,
+                self.break_ice,
+                args={
+                    "x": coord,
+                    "y": coord,
+                    "source_x": coord,
+                    "source_y": coord,
+                    "direction": Arg(str, choices=("N", "S", "W", "E")),
+                    "dest_group": ident,
+                    "dest_number": ident,
                 },
                 allowed_scenes=allowed,
                 max_inputs=500,
@@ -2956,6 +2976,24 @@ class FieldMacros:
         target = cut_door.target(ctx.option.id, x, y, facing)
         return self._run(ctx, lambda _state, _nav: target)
 
+    def break_ice(self, ctx: StepContext):
+        """Walk to the safe neighbour, cross the thin ice twice and fall to B1F.
+
+        Icefall Cave's thin ice cracks on the first crossing and breaks on the second,
+        so the ROM owns the fall; this macro only supplies the verified steps.
+        """
+        target = thin_ice.target(
+            ctx.option.id,
+            (int(ctx.args["x"]), int(ctx.args["y"])),
+            (int(ctx.args["source_x"]), int(ctx.args["source_y"])),
+            ctx.args["direction"],
+        )
+        return self._run(
+            ctx,
+            lambda _state, _nav: target,
+            expect_map=(ctx.args["dest_group"], ctx.args["dest_number"]),
+        )
+
     def use_flash(self, ctx):
         """Use a known Flash move from the party menu and await a lit map."""
         yield from self._use_party_field_move(ctx)
@@ -3198,6 +3236,13 @@ class FieldMacros:
                 # Success is the ROM flag the verifier waits for, not this macro's return.
                 yield from self._use_party_field_move(ctx)
                 return
+            elif final == "break_ice":
+                # The ROM owns the fall: cross the thin tile, step back, cross it again.
+                walk.phase = "await_map"
+                failure = yield from self._break_ice(walk, target, start_map)
+                if failure is not None:
+                    reason = failure
+                    return
             else:  # "step" / "edge": the last move was the final action and did not leave the map
                 walk.phase = "await_map"
                 yield from self._wait_out_unknown(walk)
@@ -3262,6 +3307,60 @@ class FieldMacros:
         finally:
             if reason and reason != "unexpected_map":
                 self.ledger.record_failure(key, reason, progressed=progressed)
+
+    def _break_ice(
+        self, walk: _Walk, target: T.Target, start_map: tuple[int, int]
+    ) -> Generator[Step, Observation, str | None]:
+        """Cross the thin ice twice (or a cracked tile once) and wait for the fall.
+
+        Returns a typed failure reason, or None once the readable map is no longer the
+        upper floor.  The arrival tile is the verifier's proof, not this macro's.
+        """
+        state = walk.state
+        player = state.player
+        at = target.at
+        approach = target.approaches[0].stand if target.approaches else None
+        direction = target.press
+        if player is None or at is None or approach is None or direction is None:
+            return "thin_ice_unreadable"
+        if (player.avatar_x, player.avatar_y) != approach:
+            return "thin_ice_not_at_approach"
+        info = behavior_info(state.behavior(*at))
+        if info.kind not in thin_ice.ICE_KINDS:
+            return "thin_ice_not_ice"
+        steps = (
+            (direction,)
+            if info.kind == "cracked_ice"
+            else (direction, N.OPPOSITE[direction], direction)
+        )
+        for index, step in enumerate(steps):
+            if walk.state.player.facing != step:
+                obs = yield Tap(BUTTON[step], hold_frames=TURN_HOLD, wait_frames=TURN_WAIT)
+                outcome = yield from self._adopt(walk, obs, start_map)
+                if outcome != "ok":
+                    return (
+                        "thin_ice_unexpected_map"
+                        if outcome == "left_map"
+                        else "thin_ice_step_failed"
+                    )
+                if walk.state.player.facing != step:
+                    return "thin_ice_turn_failed"
+            last = index == len(steps) - 1
+            obs = yield Tap(BUTTON[step], hold_frames=STEP_HOLD, wait_frames=STEP_WAIT)
+            outcome = yield from self._adopt(walk, obs, start_map, final_step=last)
+            if last and outcome == "left_map":
+                break
+            if outcome != "ok":
+                return (
+                    "thin_ice_unexpected_map"
+                    if outcome == "left_map"
+                    else "thin_ice_step_failed"
+                )
+        if not _left(walk.obs, start_map):
+            walk.obs = yield WaitUntil(
+                lambda candidate: _left(candidate, start_map), max_frames=240
+            )
+        return None
 
     @staticmethod
     def _obstacle_complete(obs: Observation, target: T.Target) -> bool:
@@ -3511,6 +3610,7 @@ class FieldMacros:
                         or (target.final == "door" and pred.outcome == "door_warp")
                         or target.final == "hold"
                         or target.final == "cut_door"
+                        or target.final == "break_ice"
                     )
                     if not turn_only:
                         return "replan"  # pressing would walk or warp: the way in front changed

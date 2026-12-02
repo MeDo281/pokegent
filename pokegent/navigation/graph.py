@@ -51,6 +51,13 @@ if TYPE_CHECKING:
 
 CARD_KEY_ITEM_ID = 355
 CARD_KEY_FLAG = 0x192
+
+#: Icefall Cave's thin-ice room.  pret ``src/field_tasks.c`` gives this map
+#: ``STEP_CB_ICE``: thin ice cracks under the player, a cracked tile breaks and
+#: ``warphole`` drops the player onto the B1F tile with the same map-local x,y.
+ICEFALL_CAVE_1F = (1, 111)
+ICEFALL_CAVE_B1F = (1, 112)
+
 _HM_REQUIREMENTS = {
     15: "cut",
     57: "surf",
@@ -898,6 +905,11 @@ class NavigationGraph:
             edge = self._step_edge(state, node, direction, capabilities, live=live)
             if edge is not None and (include_unmet or edge.available):
                 out.append(edge)
+            ice_fall = self._thin_ice_fall_edge(
+                state, node, direction, capabilities, live=live
+            )
+            if ice_fall is not None and (include_unmet or ice_fall.available):
+                out.append(ice_fall)
         return tuple(out)
 
     def _ferry_edge(
@@ -1313,6 +1325,73 @@ class NavigationGraph:
             executor_target=tuple(executor_target),
             forced_path=forced_path,
             risks=risks,
+        )
+
+    def _thin_ice_fall_edge(
+        self,
+        state: MapState,
+        node: NavigationNode,
+        direction: Facing,
+        capabilities: CapabilityState,
+        *,
+        live: MapState | None,
+    ) -> NavigationEdge | None:
+        """The Icefall Cave 1F thin-ice fall: crack the tile, step back, drop through.
+
+        pret ``src/field_tasks.c`` sets ``STEP_CB_ICE`` on map (1,111): stepping onto
+        thin ice cracks it; stepping onto the cracked tile plays ``warphole`` to
+        (1,112) at the SAME map-local x,y.  The ROM has no warp row on these tiles, so
+        the ordinary warp/fall path never sees them.
+
+        A thin tile needs the composite entry: enter (crack), step back onto the safe
+        approach tile, enter again (fall).  A live cracked tile falls in one step and
+        is never ordinary floor.  Keyed on the map pair so no other map changes.
+        """
+        if node.map_key != ICEFALL_CAVE_1F:
+            return None
+        dx, dy = VECTOR[direction]
+        nx, ny = node.x + dx, node.y + dy
+        if not self._inside(state, nx, ny) or state.collision(nx, ny):
+            return None
+        info = self.provider.behavior_info(state.behavior(nx, ny))
+        if info.kind not in ("thin_ice", "cracked_ice"):
+            return None
+        # A ROM step warp on the tile keeps the existing warp/fall edge authoritative.
+        if self._step_warp_at(state, nx, ny) is not None:
+            return None
+        if self._blocking_object(state, nx, ny, capabilities) is not None:
+            return None
+        if self._script_gate_at(state, nx, ny):
+            return None
+        cracked = info.kind == "cracked_ice"
+        if not cracked:
+            # The retreat tile must survive the crack: it cannot itself be ice, and the
+            # player must be able to walk back onto it.
+            source_info = self.provider.behavior_info(state.behavior(node.x, node.y))
+            if source_info.kind in ("thin_ice", "cracked_ice"):
+                return None
+            if not self._plain_walkable(state, node.x, node.y):
+                return None
+        lower = self.maps.get(ICEFALL_CAVE_B1F)
+        if lower is None or not self._inside(lower, nx, ny):
+            return None
+        if lower.collision(nx, ny):
+            return None
+        return NavigationEdge(
+            stable_key=f"fall:{node.map_group}:{node.map_number}:{nx}:{ny}:{direction}",
+            source=node,
+            destination=self.node(ICEFALL_CAVE_B1F, nx, ny),
+            kind="fall",
+            cost=1 if cracked else 3,
+            direction=direction,
+            executor_target=(
+                ("kind", "fall"),
+                ("at", (nx, ny)),
+                ("dest", ICEFALL_CAVE_B1F),
+                ("source", (node.x, node.y)),
+                ("direction", direction),
+                ("cracked", cracked),
+            ),
         )
 
     def _connection_edge(

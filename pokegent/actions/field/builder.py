@@ -39,7 +39,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from pokegent.actions._exec.contracts import ActionContract, ExpectedState
-from pokegent.actions.field import bike, cut_door, fieldmenu, fly
+from pokegent.actions.field import bike, cut_door, fieldmenu, fly, thin_ice
 from pokegent.actions.field import evidence as E
 from pokegent.actions.field import nav as N
 from pokegent.actions.field import targets as T
@@ -775,6 +775,9 @@ class FieldBuilder:
         door_option = cut_door.offer(snap, state, nav, search)
         if door_option is not None:
             options.append(door_option)
+        # Icefall Cave 1F thin ice has no ROM warp row: the map-specific fall option
+        # cracks the tile twice (or steps once onto a live cracked tile) to drop to B1F.
+        options += thin_ice.offer(snap, state, nav, search)
         options += self._coord_trigger_options(
             ctx, state, nav, search, signature, objective, resolved, navigation_plan
         )
