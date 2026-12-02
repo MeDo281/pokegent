@@ -246,6 +246,33 @@ def _warp_noun(warp) -> str:
     }.get(warp.trigger or "step", "entrance")
 
 
+def _edge_seam(state: MapState, conn) -> tuple[int, int]:
+    """The source-map tile the avatar must leave from to cross this connection.
+
+    Each ROM connection carries an ``offset`` (the coordinate along the shared edge
+    where the destination map abuts). Two same-direction connections on one map can
+    overlap in direction but sit at different cumulative offsets -- e.g. Six Island
+    Water Path's three west connections at offsets 0 (Green Path), 40 (Six Island)
+    and 80 (Ruin Valley).  Walking west off the wrong row lands on the wrong map, so
+    an edge option must pin the exact seam it crosses.  The offset is expressed in
+    the local grid (0..height-1 for an E/W connection, 0..width-1 for N/S).
+    """
+    side = conn.direction
+    width = state.layout.width
+    height = state.layout.height
+    # For a N/S connection the offset runs along x; for E/W it runs along y.
+    along = conn.offset
+    if side == "W":
+        return (0, along)
+    if side == "E":
+        return (width - 1, along)
+    if side == "N":
+        return (along, 0)
+    if side == "S":
+        return (along, height - 1)
+    return (0, 0)
+
+
 def edge_targets(state: MapState) -> list[Target]:
     out = []
     for conn in state.connections:
@@ -253,6 +280,7 @@ def edge_targets(state: MapState) -> list[Target]:
             continue  # dive / emerge
         dest = pretty_map_name(conn.dest_name)
         side = {"N": "north", "S": "south", "W": "west", "E": "east"}[conn.direction]
+        seam = _edge_seam(state, conn)
         out.append(
             Target(
                 f"edge:{conn.direction}:{conn.dest_group}:{conn.dest_number}",
@@ -261,10 +289,14 @@ def edge_targets(state: MapState) -> list[Target]:
                 f"Leave the area to the {side}, toward {dest}",
                 (),
                 edge=conn.direction,
+                at=seam,
                 info={
                     "direction": conn.direction,
                     "dest": [conn.dest_group, conn.dest_number],
                     "dest_name": dest,
+                    "offset": conn.offset,
+                    "seam_x": seam[0],
+                    "seam_y": seam[1],
                 },
             )
         )
