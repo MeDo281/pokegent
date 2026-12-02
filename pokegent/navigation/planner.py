@@ -30,6 +30,9 @@ OBJECTIVE_FRONTIER_RESERVE_DIVISOR = 15
 # (Kindle Road -> Ruby Path, 2026-12-01) a 1/15 reserve was too small for the frontier search.
 OBJECTIVE_BLOCKED_SHARE_DIVISOR = 3
 BLOCKED_SEARCH_TRUNCATED_FACT = "blocked route search truncated to keep the frontier reserve"
+AVAILABLE_SEARCH_TRUNCATED_FACT = (
+    "available route search truncated to keep the frontier reserve"
+)
 _objective_work: ContextVar[list[int] | None] = ContextVar("objective_work", default=None)
 
 
@@ -117,8 +120,23 @@ class NavigationPlanner:
             return NavigationPlan(
                 start, target, None, blocked_route_fact=TARGET_NOT_WALKABLE_FACT
             )
+        work = _objective_work.get()
+        available_limit = limit
+        if work is not None and target.map_key != start.map_key:
+            # The available search alone can drain the whole objective allowance on a large
+            # available world while the target sits behind one closed map-corridor gate
+            # (live-0463: 37 frames at 75k expansions, no route hint).  Keep the same 1/15
+            # frontier reserve the blocked phase keeps (#488), so the adapter's
+            # corridor-frontier fallback still runs.  A same-map target has no corridor
+            # transition to fall back on, and an allowance too small to split keeps the
+            # available search's larger share.
+            remaining = work[2] - work[0]
+            reserve = max(1, remaining // OBJECTIVE_FRONTIER_RESERVE_DIVISOR)
+            if reserve * 2 < remaining:
+                available_limit = max(1, min(limit, remaining - reserve))
         available = self._search(
-            start, target, capabilities, live=live, include_unmet=False, limit=limit
+            start, target, capabilities, live=live, include_unmet=False,
+            limit=available_limit,
         )
         if available.route is not None:
             return NavigationPlan(
@@ -128,10 +146,16 @@ class NavigationPlanner:
                 available.route,
                 explored=available.explored,
             )
-        work = _objective_work.get()
         if work is not None and (available.exhausted or work[1]):
+            # A reserve-capped available search that stopped before the allowance was spent is
+            # a truncation, not exhaustion: the reserve still belongs to the frontier fallback.
+            fact = (
+                AVAILABLE_SEARCH_TRUNCATED_FACT
+                if available_limit < limit and not work[1]
+                else OBJECTIVE_FRAME_BUDGET_FACT
+            )
             return NavigationPlan(start, target, None, explored=work[0],
-                                  blocked_route_fact=OBJECTIVE_FRAME_BUDGET_FACT)
+                                  blocked_route_fact=fact)
         # The penalised blocked search expands everything cheaper than the closed gate, which can
         # be the whole world (Kindle Road -> Ruby Path drained 75k expansions on 352 maps).
         # Keep a reserve so the cheap corridor-frontier search in the adapter still runs.
@@ -524,6 +548,11 @@ class NavigationPlanner:
                         )
                     ):
                         frontier = destination_rank, cost + edge.cost, search_state, edge
+                    continue
+                if edge.destination.map_key not in rank:
+                    # Only a corridor transition is a frontier this fallback can name: a branch
+                    # off the map corridor can be the whole available world (live-0463 spent 75k
+                    # expansions there) and would eat the reserve before the corridor gate.
                     continue
                 new_cost = cost + edge.cost
                 next_flags = self._next_stateful_flags(stateful_flags, edge, tracked_flags)
