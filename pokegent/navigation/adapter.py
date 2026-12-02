@@ -21,6 +21,7 @@ from pokegent.navigation.models import (
     NavigationTarget,
 )
 from pokegent.navigation.planner import (
+    AVAILABLE_SEARCH_TRUNCATED_FACT,
     BLOCKED_SEARCH_TRUNCATED_FACT,
     OBJECTIVE_FRAME_BUDGET_FACT,
     NavigationPlanner,
@@ -297,6 +298,7 @@ class NavigationAdapter:
         if plan.cost is not None or plan.route or plan.blocked_route_fact not in (
             None,
             BLOCKED_SEARCH_TRUNCATED_FACT,
+            AVAILABLE_SEARCH_TRUNCATED_FACT,
         ):
             return plan
         corridor = self.graph.map_route(plan.start.map_key, target.map_key)
