@@ -39,7 +39,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from pokegent.actions._exec.contracts import ActionContract, ExpectedState
-from pokegent.actions.field import bike, fieldmenu, fly
+from pokegent.actions.field import bike, cut_door, fieldmenu, fly
 from pokegent.actions.field import evidence as E
 from pokegent.actions.field import nav as N
 from pokegent.actions.field import targets as T
@@ -770,6 +770,11 @@ class FieldBuilder:
                     "executor_args": FrozenDict({**option.executor_args, "ordinary_land": True}),
                 })
             options.append(option)
+        # The Ruin Valley braille door is not an object: the ROM checks the party-menu Cut
+        # move at a fixed tile/facing, so it is one map-specific offer.
+        door_option = cut_door.offer(snap, state, nav, search)
+        if door_option is not None:
+            options.append(door_option)
         options += self._coord_trigger_options(
             ctx, state, nav, search, signature, objective, resolved, navigation_plan
         )

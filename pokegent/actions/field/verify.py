@@ -15,8 +15,8 @@ from __future__ import annotations
 
 from pokegent.actions._exec.registry import VerifierSpec, VerifyContext
 from pokegent.actions.field import builder as B
+from pokegent.actions.field import cut_door, fishing, fly
 from pokegent.actions.field import evidence as E
-from pokegent.actions.field import fishing, fly
 from pokegent.actions.field.boulder_options import PC_BOULDER
 from pokegent.actions.items import EffectClass, ItemCatalog
 from pokegent.games.gen3.firered.maps.map_schema import MapState
@@ -475,6 +475,12 @@ def verifier_specs(*, item_catalog: ItemCatalog | None = None) -> list[VerifierS
         VerifierSpec("field.bike_on", bike_on, max_frames=180, max_wall_s=15.0),
         VerifierSpec("field.bike_off", bike_off, max_frames=180, max_wall_s=15.0),
         VerifierSpec("field.flash_done", flash_done, max_frames=900, max_wall_s=45.0),
+        VerifierSpec(
+            cut_door.PC_CUT_DOOR_DONE,
+            cut_door.door_open,
+            max_frames=1800,
+            max_wall_s=60.0,
+        ),
         VerifierSpec(B.PC_FLY, fly_done, max_frames=180, max_wall_s=20.0),
         VerifierSpec(B.PC_FLY_MAP_CANCEL, fly_map_cancelled, max_frames=1800, max_wall_s=90.0),
         VerifierSpec(B.PC_DIG_TELEPORT, dig_teleport_done, max_frames=1800, max_wall_s=45.0),

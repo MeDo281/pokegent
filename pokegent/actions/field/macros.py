@@ -40,8 +40,8 @@ from pokegent.actions._exec.models import (
 )
 from pokegent.actions._exec.registry import Arg, ExecutorSpec, StepContext
 from pokegent.actions.field import builder as B
+from pokegent.actions.field import cut_door, fieldmenu, fishing, fly
 from pokegent.actions.field import evidence as E
-from pokegent.actions.field import fieldmenu, fishing, fly
 from pokegent.actions.field import nav as N
 from pokegent.actions.field import targets as T
 from pokegent.actions.field.attempts import AttemptLedger, LedgerKey, capability_signature
@@ -688,6 +688,23 @@ class FieldMacros:
                 max_inputs=60,
                 max_frames=6000,
                 settle_frames=1800,
+                settle_wall_s=90.0,
+            ),  # fmt: skip
+            ExecutorSpec(
+                cut_door.USE_CUT_DOOR,
+                ExecutionKind.MACRO,
+                self.use_cut_door,
+                args={
+                    "x": coord,
+                    "y": coord,
+                    "direction": Arg(str, choices=("N",)),
+                    "party_slot": Arg(int, min=0, max=5),
+                    "move_id": Arg(int, min=1, max=354),
+                },
+                allowed_scenes=allowed,
+                max_inputs=500,
+                max_frames=9000,
+                settle_frames=900,
                 settle_wall_s=90.0,
             ),  # fmt: skip
             ExecutorSpec(
@@ -2926,8 +2943,25 @@ class FieldMacros:
             max_wall_s=45.0,
         )
 
+    def use_cut_door(self, ctx: StepContext):
+        """Walk to the Ruin Valley braille tile, face north and use Cut from the party menu.
+
+        pret ``CutMoveRuinValleyCheck`` reads the player's saved position and facing, so the
+        walk and final turn are part of the action.  The party-menu field move is the same
+        verified selection path as the Fly/Flash/Dig helpers.
+        """
+        x = int(ctx.args["x"])
+        y = int(ctx.args["y"])
+        facing = ctx.args.get("direction", cut_door.BRAILLE_FACING)
+        target = cut_door.target(ctx.option.id, x, y, facing)
+        return self._run(ctx, lambda _state, _nav: target)
+
     def use_flash(self, ctx):
         """Use a known Flash move from the party menu and await a lit map."""
+        yield from self._use_party_field_move(ctx)
+
+    def _use_party_field_move(self, ctx):
+        """Open START -> Pokemon -> the carrier's field move and let the game act."""
         obs = yield from self._select_start(ctx, START_POKEMON)
         party_slot = int(ctx.args["party_slot"])
         move_id = int(ctx.args["move_id"])
@@ -3159,6 +3193,11 @@ class FieldMacros:
                 if not interaction_started:
                     walk.obs = yield Tap("a", hold_frames=PRESS_A_HOLD, wait_frames=PRESS_A_WAIT)
                     yield from self._wait_out_unknown(walk)
+            elif final == "cut_door":
+                # The final turn is already read back; the party menu owns the field move.
+                # Success is the ROM flag the verifier waits for, not this macro's return.
+                yield from self._use_party_field_move(ctx)
+                return
             else:  # "step" / "edge": the last move was the final action and did not leave the map
                 walk.phase = "await_map"
                 yield from self._wait_out_unknown(walk)
@@ -3471,6 +3510,7 @@ class FieldMacros:
                         pred.outcome == "blocked"
                         or (target.final == "door" and pred.outcome == "door_warp")
                         or target.final == "hold"
+                        or target.final == "cut_door"
                     )
                     if not turn_only:
                         return "replan"  # pressing would walk or warp: the way in front changed
