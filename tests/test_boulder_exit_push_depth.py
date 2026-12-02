@@ -144,3 +144,12 @@ def test_reach_plan_is_not_offered_for_unrelated_targets_or_without_objective():
 def test_objective_tile_is_planned_even_behind_many_unrelated_targets():
     others = [_unsupported_tile(x, Y) for x in (3, 4, 5, 6)] + [_unsupported_tile(2, Y)]
     assert len(_offered(others, _objective(2, Y))) == 1
+
+
+def test_reach_plan_uses_the_resolved_navigation_target():
+    """Live Moltres: a collect-species objective names no tile; the resolver supplies it."""
+    resolved = SimpleNamespace(
+        target=SimpleNamespace(map_key=None, x=None, y=None, npc=None),
+        navigation_target=_objective(2, Y).target,
+    )
+    assert len(_offered([_unsupported_tile(2, Y)], resolved)) == 1

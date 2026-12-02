@@ -160,7 +160,7 @@ def _objective_target_xy(
     target: Mapping[str, Any], state: MapState, objective: Any
 ) -> Tile2 | None:
     """The tile of ``target`` when it is the objective's own tile / person on this map."""
-    goal = getattr(objective, "target", None)
+    goal = getattr(objective, "navigation_target", None) or getattr(objective, "target", None)
     key = getattr(goal, "map_key", None)
     ident = state.identity
     if goal is None or key != (ident.group, ident.number):
