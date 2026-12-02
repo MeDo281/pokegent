@@ -49,6 +49,7 @@ from pokegent.actions._exec.observation import (
     observation_from_frame,
     write_observation,
 )
+from pokegent.actions.field import bike
 from pokegent.actions.menu.system_flow.evidence_endgame import null_save_reset
 from pokegent.errors import ErrorCode
 from pokegent.events import EventSink, EventType, battle_raw_details
@@ -1573,7 +1574,12 @@ class Runner:
         )
 
     def _guard_immediate_bike_off(self, perception: Perception) -> Perception:
-        """Do not bounce straight back off a newly mounted bike on the same tile."""
+        """Do not bounce straight back off a newly mounted bike on the same tile.
+
+        The block is only safe while the player still has another way to move.  On a shoreline
+        where every walk is blocked and Surf is unavailable while biking, removing ``bike_off``
+        would freeze a mounted run with no legal movement option (live Four Island deadlock).
+        """
         if self._last_bike_on_position is None or perception.frame is None:
             return perception
         if self._player_position(perception.snapshot) != self._last_bike_on_position:
@@ -1581,6 +1587,13 @@ class Runner:
             return perception
         bike_off = perception.frame.get("bike_off")
         if bike_off is None or bike_off not in perception.frame.chooseable():
+            return perception
+        if not any(
+            bike.moves_player(option)
+            for option in perception.frame.chooseable()
+            if option.id != "bike_off"
+        ):
+            # Dismounting is the only remaining way to move: never hide it.
             return perception
         facts = dict(bike_off.facts)
         facts["repetition"] = "bike_on was just chosen; no tile movement followed"
