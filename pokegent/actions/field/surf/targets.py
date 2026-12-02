@@ -254,6 +254,12 @@ def unlocked_by_body(
 # ---------------------------------------------------------------------------------------
 
 
+def _in_bounds(state: MapState, tile: tuple[int, int]) -> bool:
+    """Whether a tile lies inside the walkable map rectangle (executable coordinates)."""
+    x, y = tile
+    return 0 <= x < state.layout.width and 0 <= y < state.layout.height
+
+
 def landing_groups(state: MapState, nav: N.Navigator, search: N.Search) -> list[LandingGroup]:
     """The shore tiles a swimmer can step onto, grouped by the piece of land they open into."""
     landings = sorted(
@@ -278,7 +284,13 @@ def landing_groups(state: MapState, nav: N.Navigator, search: N.Search) -> list[
         members = tuple(sorted(tile for tile in landings if tile in region))
         covered.update(members)
         found = tuple(e for e, _plan in reachable_exits(exits, flood_nav, flood))
-        groups.append(LandingGroup(members[0], members, len(region), found))
+        # A dismount option's coordinate is the smallest landing tile. Skip out-of-bounds
+        # border/connection ring landings (x<0 etc.) so the emitted option is executable;
+        # if the whole shore piece is off-map, no dismount is offered.
+        canon = next((t for t in members if _in_bounds(state, t)), None)
+        if canon is None:
+            continue
+        groups.append(LandingGroup(canon, members, len(region), found))
     return groups
 
 
