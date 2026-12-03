@@ -97,7 +97,7 @@ KINDS: dict[str, ObstacleKind] = {
         "strength",
         "field_move",
         "strength",
-        "strength_active",
+        "object_gone",   # was "strength_active": a boulder only clears when it physically moves
         "Use Strength on the boulder",
         "strength",
     ),

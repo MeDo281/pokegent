@@ -2535,9 +2535,12 @@ class FieldBuilder:
                     target = replace(target, unavailable="capability_unknown")
                 elif not capability.available:
                     target = replace(target, unavailable="missing_capability")
-                elif capability_kind == "strength" and state.strength_active is True:
+                elif capability_kind == "strength" and state.strength_active is True \
+                        and target.info.get("completion") == "strength_active":
                     # Found live (Victory Road 3F): 'Arm Strength ... you are already there' was the
                     # nearest option and the decider armed it again and again instead of pushing.
+                    # Only suppress when the move *is* arming the obstacle's completion; a pushable
+                    # boulder still needs to be pushed even though Strength is already armed.
                     target = replace(target, unavailable="strength_already_active")
             if target.info["role"] == "cut_tree" and self.ledger.field_move_was_declined(
                 target.option_id, map_key, ctx.goal_id
