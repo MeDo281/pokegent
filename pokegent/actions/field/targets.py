@@ -262,6 +262,24 @@ def _edge_seam(state: MapState, conn) -> tuple[int, int]:
     height = state.layout.height
     # For a N/S connection the offset runs along x; for E/W it runs along y.
     along = conn.offset
+    # graph.py _connection_edge (#503) attributes each ring tile to the single same-direction
+    # connection whose destination tile lies inside its map; those source spans are disjoint,
+    # so the sorted same-direction offsets split the edge into [offset, next_offset).  The
+    # vertex the avatar actually leaves from can sit past the header offset -- Six Island Water
+    # Path's Ruin Valley west seam is the walkable shore row y=89, not the offset 80 (rows
+    # 80..88 map into a Ruin Valley wall).  Pinning the raw offset would put the seam on an
+    # un-crossable wall, so plan_target's move.src == seam check fails and the edge option is
+    # dropped.  When the avatar already stands on a row of this connection's span, use that row.
+    offsets = sorted(
+        c.offset for c in state.connections
+        if c.direction == side and c.offset > conn.offset
+    )
+    end = offsets[0] if offsets else _edge_extent(state, side)
+    p = state.player
+    if p is not None:
+        pave = p.avatar_y if side in ("W", "E") else p.avatar_x
+        if conn.offset <= pave < end:
+            along = pave
     if side == "W":
         return (0, along)
     if side == "E":
@@ -271,6 +289,16 @@ def _edge_seam(state: MapState, conn) -> tuple[int, int]:
     if side == "S":
         return (along, height - 1)
     return (0, 0)
+
+
+def _edge_extent(state: MapState, side: str) -> int:
+    """The largest along-edge coordinate a ring tile can occupy, measured in grid tiles so it
+    extends past the layout into the connection ring (Six Island Water Path's walkable Ruin
+    Valley shore sits at grid row 89, beyond the 13x85 layout height).  The ring runs over the
+    whole grid here, not just the layout box, matching how ``border_id`` treats the edge."""
+    if side in ("W", "E"):
+        return state.grid.rows if state.grid else state.layout.height
+    return state.grid.columns if state.grid else state.layout.width
 
 
 def edge_targets(state: MapState) -> list[Target]:

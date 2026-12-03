@@ -60,10 +60,11 @@ def _identity():
     )
 
 
-def _layout():
+def _layout(height=None):
+    height = height or HEIGHT
     return MapLayoutInfo(
         width=WIDTH,
-        height=HEIGHT,
+        height=height,
         border_width=6,
         border_height=6,
         border=(0,) * 36,
@@ -99,16 +100,17 @@ def _player(x=6, y=40):
     )
 
 
-def _edge_state():
+def _edge_state(player=None, height=None):
     """Tall open map whose only exits are three west connections at y 0/40/80."""
-    rows = HEIGHT + 14
+    h = height or HEIGHT
+    rows = h + 14
     cols = WIDTH + 14
     blocks = [0] * (rows * cols)  # fully walkable floor inside the map rect
     state = MapState(
         identity=_identity(),
-        layout=_layout(),
+        layout=_layout(height=h),
         grid=MapGrid(columns=cols, rows=rows, blocks=tuple(blocks), attributes=((0, 0),)),
-        player=_player(),
+        player=player if player is not None else _player(),
         connections=(
             ConnectionInfo(direction="W", offset=0, dest_group=GREEN_PATH[0],
                            dest_number=GREEN_PATH[1], dest_name="SixIsland_GreenPath",
@@ -168,3 +170,31 @@ def test_green_path_plan_walks_off_the_offset_0_seam():
     target = _option(edge_targets(state), "edge:W:3:59")
     plan = plan_target(nav, nav.search(), target)
     assert plan is not None and plan.moves[-1].src == (0, 0)
+
+
+# -- player already on the walkable Ruin Valley shore (row 89), west of the raw offset 80 ----
+# graph.py #503 computes the crossing at the tile whose west step lands inside the destination
+# map: for RuinValley (offset 80, dest height 40) the source rows are [80, 120).  The walkable
+# shore the avatar reaches and faces west from is row y=89, NOT the header offset 80 (rows
+# 80..88 map into a Ruin Valley wall).  _edge_seam must not pin the seam to the raw offset or
+# plan_target's move.src == seam check drops every crossing and the edge option vanishes.
+def test_ruin_valley_plan_crosses_at_the_walkable_shore_row_89():
+    # Tall enough that row 89 is a walkable map row (the Ruin Valley shore), connected to the
+    # rest of the body so the avatar can reach the lower seams too.
+    state = _edge_state(player=_player(x=0, y=89), height=140)
+    nav = N.Navigator(state)
+    targets = edge_targets(state)
+
+    ruin = _option(targets, "edge:W:3:61")
+    assert ruin.at == (0, 89)  # the live shore row, not the header offset 80
+    plan = plan_target(nav, nav.search(), ruin)
+    assert plan is not None, "Ruin Valley edge option must not be dropped at the shore row"
+    assert plan.moves[-1].src == (0, 89)  # the final move steps off WaterPath at Row 89
+
+    # The lower two seams must still resolve to their own offsets (no regression/#501).
+    green = _option(targets, "edge:W:3:59")
+    assert green.at == (0, 0)
+    assert plan_target(nav, nav.search(), green).moves[-1].src == (0, 0)
+    six = _option(targets, "edge:W:3:18")
+    assert six.at == (0, 40)
+    assert plan_target(nav, nav.search(), six).moves[-1].src == (0, 40)
