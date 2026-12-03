@@ -8,7 +8,11 @@ from pokegent.games.gen3.firered.maps import map_names
 from pokegent.goals.models import probe_leaves
 from pokegent.goals.validate import ResolvedObjective, ResolvedTarget
 
-_SUPPORTED_WILD_METHODS = frozenset({"land", "water"})
+# Land/water are walked/surfed encounter tiles.  Fishing is a task-owned cast from a
+# water-adjacent tile (Field: rod -> `field.fish`); it must be routable or every fish-only
+# dex species (Gyarados #130, Seadra #117, ...) is reported "not supported" and dex hunting
+# through water stalls.  The rod offer/executor/verifier already gate the physical cast.
+_SUPPORTED_WILD_METHODS = frozenset({"land", "water", "fishing"})
 
 # Static legendaries have no wild-table rows but a fixed ROM map (pret FIRERED keys).
 _STATIC_SOURCES: dict[int, tuple[tuple[int, int], str]] = {
