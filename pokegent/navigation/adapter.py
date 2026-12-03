@@ -705,6 +705,12 @@ class NavigationAdapter:
                         }
                     )
                 else:
+                    target = option.facts.get("target")
+                    if isinstance(target, dict) and target.get("kind") == "edge":
+                        # An edge connection out of the current map is physically
+                        # walkable here by foot even when the objective route is
+                        # unknown (Cape Brink). Never suppress that local exit.
+                        continue
                     facts.update(
                         {
                             "no_route": True,
