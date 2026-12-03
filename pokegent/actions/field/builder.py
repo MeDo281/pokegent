@@ -2879,11 +2879,21 @@ class FieldBuilder:
                 "dest_warp": info["dest_warp"],
             }
         if target.kind == "edge":
-            return TRAVEL_EDGE, {
+            args = {
                 "heading": info["direction"],
                 "dest_group": info["dest"][0],
                 "dest_number": info["dest"][1],
             }
+            seam_x = info.get("seam_x")
+            seam_y = info.get("seam_y")
+            # Multiple same-direction connections (Six Island Water Path: three west
+            # edges) collide unless the exact seam is carried so travel_edge walks
+            # off the correct ring tile (#501).  Without the seam the walk leaves via
+            # the nearest same-direction edge and lands on the wrong map.
+            if isinstance(seam_x, int) and isinstance(seam_y, int):
+                args["seam_x"] = seam_x
+                args["seam_y"] = seam_y
+            return TRAVEL_EDGE, args
         if target.kind == "npc":
             return TALK_TO, {"local_id": info["local_id"]}
         if target.kind == "item":
