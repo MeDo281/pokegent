@@ -1724,7 +1724,13 @@ class NavigationAdapter:
             for option in options
             if option.chooseable
             and option.facts.get("selection_reason") != "repeated_failure"
-            and option.facts.get("target", {}).get("kind") in {"grass", "surf", "landing"}
+            and (
+                option.facts.get("target", {}).get("kind") in {"grass", "surf", "landing"}
+                # A rod cast is the fishing encounter step: the option is offered while
+                # facing fishable water (source: src/item_use.c CanFish) and runs the
+                # bounded field.fish cast, whose wild table can roll the rare species.
+                or option.executor_ref == "field.fish"
+            )
         ]
         methods = dict(getattr(resolved, "navigation_map_methods", ())).get(
             plan.start.map_key, frozenset()
@@ -1740,6 +1746,7 @@ class NavigationAdapter:
                 "water" in methods
                 and option.facts.get("target", {}).get("kind") in {"surf", "landing"}
             )
+            or ("fishing" in methods and option.executor_ref == "field.fish")
         ]
         return min(
             candidates,
