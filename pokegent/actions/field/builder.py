@@ -915,6 +915,10 @@ class FieldBuilder:
         options = self._filter_closed_navigation_warps(options, snap, navigation_plan)
         options = self._filter_map_only_arrived_exits(options, navigation_plan)
         options = self._filter_alternating_exits(options, ctx.recent_failed)
+        # A mounted player whose framed choices no longer include any walk/warp/surf (the
+        # objective just completed, or every shore tile is blocked) must still be able to get
+        # off the Bicycle: Surf options return nothing while biking (live Four Island deadlock).
+        options = bike.ensure_dismount_fallback(options, snap, state)
         if navigation_result is not None and navigation_result.unknown_reason is not None:
             options.append(
                 self._diagnostic(
