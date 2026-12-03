@@ -146,7 +146,12 @@ def test_same_map_objective_keeps_direct_target():
     assert [o.id for o in builder.build(ctx).options if o.id.startswith("tile:")] == ["tile:2:2"]
 
 
-def test_no_plan_does_not_add_walk_tiles():
+def test_no_plan_offers_ordinary_local_walks_for_resolved_goal():
+    # Icefall-1F / dead-border-nav contract (#502 onward): a resolved NON-hold goal
+    # (here an off-map reach) with NavigationLookup(None) must NOT leave the player
+    # frozen on walkable floor. The ordinary open-land 1-ring walk tiles are offered.
     builder, ctx, _ = _crossing_frame()
     builder.navigation.plan_result = lambda *_a, **_k: NavigationLookup(None)
-    assert not any(o.id.startswith("tile:") for o in builder.build(ctx).options)
+    walk = [o for o in builder.build(ctx).options if o.id.startswith("tile:")]
+    assert walk, "a resolved non-hold goal with no plan must still offer ordinary local walks"
+    assert all(o.facts.get("distance", 0) <= 6 for o in walk)
