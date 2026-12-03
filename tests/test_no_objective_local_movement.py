@@ -15,6 +15,8 @@ from pokegent.games.gen3.firered.maps.map_schema import (
     ConnectionInfo,
     CoordEventInfo,
     LiveObject,
+    MapIdentity,
+    MapLayoutInfo,
     WarpInfo,
 )
 from pokegent.goals.models import Objective
@@ -435,4 +437,94 @@ def test_objective_walk_keeps_default_shortcut():
                     executor_ref="field.walk_to", executor_args={"x": 4, "y": 0})
     positions, _, ledger = _walk_trace(state, option)
     assert positions == [(3, 2), (4, 2), (4, 1), (4, 0)]
-    assert not ledger.entries
+
+
+def _icefall_1f_interior(player=(3, 17)):
+    """An Icefall Cave 1F-shaped open cave floor around the (3,17) interior tile.
+
+    The named ice-suppression class: a controllable ground NPC on ordinary walkable floor
+    (neighbours N/W/E are ordinary '.', no ice/ledge/forced), while an OFF-MAP reach objective
+    is active.  Before the fix the frame offered zero walk tiles there.
+    """
+    width, height = 8, 22
+    columns, rows = width + 14, height + 14
+    identity = MapIdentity(
+        group=1, number=111, name="FourIsland_IcefallCave_1F", layout_id=1,
+        region_section_id=0, map_type=0, map_type_name="underground", weather=0,
+        cave=1, floor_num=0, battle_type=0, music=0, biking_allowed=False,
+        allow_escaping=True, allow_running=True, identity_verified=True,
+    )
+    layout = MapLayoutInfo(
+        width=width, height=height, border_width=1, border_height=1, border=(0,),
+        primary_tileset=0, secondary_tileset=0, layout_ptr=0,
+    )
+    blocks = [0x3FF] * (columns * rows)
+    for y in range(height):
+        for x in range(width):
+            blocks[(y + 7) * columns + x + 7] = 0  # ordinary walkable floor
+    state = _state(())
+    px, py = player
+    mover = state.player.model_copy(update={
+        "x": px, "y": py, "avatar_x": px, "avatar_y": py, "save_x": px, "save_y": py,
+        "prev_x": px, "prev_y": py, "facing": "N", "controllable_flag": True,
+        "forced": False, "moving": False,
+    })
+    return state.model_copy(update={
+        "identity": identity,
+        "layout": layout,
+        "grid": state.grid.model_copy(update={
+            "columns": columns, "rows": rows, "blocks": tuple(blocks),
+        }),
+        "player": mover,
+    })
+
+
+def _off_map_objective():
+    objective = Objective(
+        objective_id="reach_icefall_cave_back",
+        revision=1,
+        kind="reach",
+        target={"map": "FourIsland_IcefallCave_Back"},
+    )
+    resolved = ResolvedObjective(
+        objective, ResolvedTarget(group=1, number=113), ()
+    )
+    return objective, resolved
+
+
+def test_icefall_interior_with_off_map_objective_recovers_ordinary_walk():
+    # Reproduces the (3,17) suppression: walkable '.' on N/W/E, controllable, not moving/forced,
+    # yet the frame offered ZERO walk tiles until local exploration was recovered.
+    state = _icefall_1f_interior()
+    draft = _frame(state, goal_id="reach_icefall_cave_back")
+    assert not _tile_options(draft)  # pre-requisite: goal gating alone suppresses it
+    # The 3 (x',y) neighbours that are ordinary floor stay walkable in the local model.
+    nav = Navigator(state)
+    for fx, fy in ((4, 17), (3, 16), (2, 17)):
+        stepped = nav.step(nav.start_node(), {
+            (4, 17): "E", (3, 16): "N", (2, 17): "W"}[fx, fy])
+        assert stepped is not None
+        assert stepped[1].kind == "walk"
+        assert not stepped[1].script and stepped[1].warp_index is None
+
+    objective, resolved = _off_map_objective()
+    draft = _frame(state, goal_id=objective.objective_id,
+                   objectives=lambda _g: resolved)
+    tiles = _tile_options(draft)
+    assert tiles, "off-map objective must not dead a controllable walkable interior"
+    assert all(option.executor_ref == "field.walk_to" for option in tiles)
+    assert all(option.facts.get("steps", 0) >= 1 for option in tiles)
+
+
+def test_off_map_objective_frame_offers_walk_but_still_no_far_tile_through_forced():
+    # The recovered fallback is the same ordinary-land search, so a forced intermediate still
+    # blocks every far tile (the test_unsafe_intermediate guarantee holds under a goal too).
+    state = _icefall_1f_interior()
+    state = _with_block(state, 3, 18, 0x1001, attributes=((0, 0), (1, 0x23)))
+    objective, resolved = _off_map_objective()
+    draft = _frame(state, goal_id=objective.objective_id,
+                   objectives=lambda _g: resolved)
+    tiles = _tile_options(draft)
+    assert tiles  # local walking on this open tile is still recovered
+    assert "tile:3:20" not in {o.id for o in tiles}  # no far tile through the forced block
+

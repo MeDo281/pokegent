@@ -602,6 +602,20 @@ class FieldBuilder:
             # clerk script and the objective ranking can protect this direct interaction.
             required_npc = shop_target_clerk
         tiles = tuple(dict.fromkeys((*tiles, *movement_tiles(state, nav))))
+        # tile from ``_objective_tiles`` (target is a different map) or
+        # ``_in_map_forward_walk_tiles`` (no reachable route prefix), and goal-less exploration
+        # is gated on ``goal_id``.  A controllable ground NPC on ordinary floor would otherwise
+        # be offered nothing and stall as a dead frame (the Icefall Cave 1F ice-field interior
+        # class).  Recover ordinary local walking for a genuinely resolved objective; the
+        # exercise still runs the same ordinary-land search, which refuses forced/ice/ledge
+        # intermediates, so the far-tile-through-forced safety and the ledge one-push reach
+        # rules are untouched.  An unresolved/withdrawn goal id (``resolved`` is None) still
+        # stays movement-less.
+        if resolved is not None and resolved.objective.kind != "hold" and not tiles:
+            fallback = nav.search(ordinary_land=True)
+            tiles = self._no_objective_local_tiles(
+                ctx, state, nav, fallback, with_goal=True
+            )
         targets = T.enumerate_targets(
             state,
             nav,
@@ -2092,12 +2106,18 @@ class FieldBuilder:
 
     @staticmethod
     def _no_objective_local_tiles(
-        ctx: BuildContext, state: MapState, nav: N.Navigator, search: N.Search
+        ctx: BuildContext, state: MapState, nav: N.Navigator, search: N.Search,
+        *, with_goal: bool = False,
     ) -> tuple[tuple[int, int], ...]:
-        """Four cardinal exploration destinations and up to two useful approaches."""
+        """Four cardinal exploration destinations and up to two useful approaches.
+
+        ``with_goal`` lets an off-map objective recover the same local exploration as a
+        dead frame falls back to (no objective/plan tile was produced), without turning
+        the normal goal-assigned frames' tile set into exploratory noise.
+        """
         p = state.player
         if (
-            ctx.goal_id is not None
+            (ctx.goal_id is not None and not with_goal)
             or ctx.scene.busy
             or not ctx.snapshot.health.valid
             or not state.identity.identity_verified
