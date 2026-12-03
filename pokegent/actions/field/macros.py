@@ -1169,6 +1169,23 @@ class FieldMacros:
             raise RuntimeError("party menu is not active")
         return party
 
+    @classmethod
+    def _decode_party_action(cls, snapshot):
+        """Decode the party action list, or ``None`` once the party menu is gone.
+
+        The confirming A of a field move can close the party menu before its readback, so a
+        missing or inactive party menu (or an empty action list) means "no model" there rather
+        than an error.  A model that is unreadable *before* the confirmation, or right after a
+        cursor input, still fails closed: ``select_menu_entry`` reports ``model_unreadable``.
+        """
+        ui = getattr(snapshot, "ui", None)
+        party = ui.menu.party if ui is not None and ui.valid and ui.menu is not None else None
+        if party is None or party.active_hint is False or not party.action_ids:
+            return None
+        from pokegent.games.gen3.firered.reader.menu_decoders import decode_party_action
+
+        return decode_party_action(snapshot)
+
     @staticmethod
     def _step_cursor(current: int, wanted: int) -> str | None:
         if current == wanted:
@@ -2746,18 +2763,10 @@ class FieldMacros:
         if menu.max_cursor_pos < menu.min_cursor_pos:
             raise RuntimeError("party action menu is unreadable")
 
-        def decode(snapshot):
-            party = self._party(snapshot)
-            if not party.action_ids:
-                return None
-            from pokegent.games.gen3.firered.reader.menu_decoders import decode_party_action
-
-            return decode_party_action(snapshot)
-
         obs = yield from select_menu_entry(
             obs,
             f"party_action:field_move:{fly.FLY_MOVE_ID}",
-            decode,
+            self._decode_party_action,
             tap=lambda button: Tap(button, hold_frames=MENU_HOLD, wait_frames=MENU_WAIT),
             max_moves=menu.max_cursor_pos + 2,
             readback_retries=2,
@@ -2936,18 +2945,10 @@ class FieldMacros:
         if menu.max_cursor_pos < menu.min_cursor_pos:
             raise RuntimeError("party action menu is unreadable")
 
-        def decode(snapshot):
-            party = self._party(snapshot)
-            if not party.action_ids:
-                return None
-            from pokegent.games.gen3.firered.reader.menu_decoders import decode_party_action
-
-            return decode_party_action(snapshot)
-
         obs = yield from select_menu_entry(
             obs,
             f"party_action:field_move:{move_id}",
-            decode,
+            self._decode_party_action,
             tap=lambda button: Tap(button, hold_frames=MENU_HOLD, wait_frames=MENU_WAIT),
             max_moves=menu.max_cursor_pos + 2,
             readback_retries=2,
@@ -3008,18 +3009,10 @@ class FieldMacros:
         if menu.max_cursor_pos < menu.min_cursor_pos:
             raise RuntimeError("party action menu is unreadable")
 
-        def decode(snapshot):
-            party = self._party(snapshot)
-            if not party.action_ids:
-                return None
-            from pokegent.games.gen3.firered.reader.menu_decoders import decode_party_action
-
-            return decode_party_action(snapshot)
-
         yield from select_menu_entry(
             obs,
             f"party_action:field_move:{move_id}",
-            decode,
+            self._decode_party_action,
             tap=lambda button: Tap(button, hold_frames=MENU_HOLD, wait_frames=MENU_WAIT),
             max_moves=menu.max_cursor_pos + 2,
             readback_retries=2,
