@@ -397,6 +397,11 @@ profiles:
         size: 172
         source: "found here by a ROM search (not in live symbols.py): header copy bytes -> pointer in a group array -> pointer in this table. decomp: const struct MapHeader *const *const gMapGroups[] (data/maps/map_groups.h), 43 pointers to the per-group header pointer arrays"
         verified_by: ["m22: 43 group arrays back to back with the lengths of pret map_groups.json (425 maps), every header pointer valid, all 425 maps parse and 1294 warps land on real maps and warp ids, historical local validation, 2026-10-08"]
+      gMapLayouts:
+        address: 0x0834EB8C
+        size: 1536
+        source: "pret/pokefirered 037335f4 data/layouts/layouts.json (\"layouts_table_label\": \"gMapLayouts\") generates one u32 MapLayout pointer per entry; src/overworld.c LoadCurrentMapData/SetCurrentMapLayout resolves mapLayoutId through gMapLayouts[mapLayoutId - 1]. Located in the sha1-locked ROM by the map header layout pointers"
+        verified_by: ["rom_scan: host ROM BPRE rev0 sha1 41cb23d8dccc, 2026-12-02: 384 consecutive u32 entries through 0x0834F18C, each resolving to a MapLayout whose border, map and tileset pointers are readable ROM addresses; entries for mapLayoutId 318 and 319 are 0x083451F8 and 0x083453C0 (the 30x7 Three Island Dunsparce Tunnel layouts). The release table has one entry more than pret 037335f4 data/layouts/layouts.json and its last entry repeats LAYOUT_BATTLE_COLOSSEUM_2P"]
       gStdScripts:
         address: 0x08160450
         size: 40

@@ -13,7 +13,10 @@ Sources, all by pointer (no per-map addresses are ever hard-coded):
 * ``SaveBlock1.pos`` / ``location`` / ``mapLayoutId``: where the game thinks the player is.
 * ``gMapHeader`` (EWRAM copy of the active ROM ``MapHeader``): which layout, events and
   connections are active. It is checked against the ROM header at ``gMapGroups[group][number]``;
-  a mismatch (a map change in flight) is a read error, never a guess.
+  a mismatch (a map change in flight) is a read error, never a guess. The one accepted
+  difference is pret ``setmaplayoutindex`` (``SetCurrentMapLayout``), which rewrites only
+  ``SaveBlock1.mapLayoutId`` and the header's layout pointer; the swap is accepted when it
+  otherwise matches and the pointer is exactly ``gMapLayouts[SaveBlock1.mapLayoutId - 1]``.
 * ``VMap`` / ``gBackupMapData``: the game's own collision grid, ``(width + 15) x (height + 14)``
   blocks, with connected maps already filled in around the map.
 * ROM: ``MapLayout``, the two ``Tileset`` attribute arrays (u32 per metatile), ``MapEvents``
@@ -275,17 +278,14 @@ class MapReader:
 
         header = self._parse_header(header_raw)
 
-        # 3. identity: the RAM header copy must be the ROM header of (group, number)
-        identity_verified = self._verify_identity(group, number, header_raw)
-        if header.layout_id != sb1_layout_id:
-            raise MapReadError(
-                "layout_id_mismatch",
-                f"gMapHeader.mapLayoutId {header.layout_id} != SaveBlock1.mapLayoutId "
-                f"{sb1_layout_id} (map change in flight?)",
-            )
+        # 3. identity: the RAM header copy must be the ROM header of (group, number); the one
+        # accepted exception is a pret `setmaplayoutindex` swap (see _verify_identity).
+        layout_ptr, layout_id = self._verify_identity(
+            group, number, header_raw, header, sb1_layout_id
+        )
 
         # 4. layout (ROM) and its consistency with VMap
-        layout = self._layout(header.layout_ptr)
+        layout = self._layout(layout_ptr)
         if (columns, rows) != (layout.width + K.MAP_OFFSET_W, layout.height + K.MAP_OFFSET_H):
             raise MapReadError(
                 "vmap_mismatch",
@@ -321,8 +321,8 @@ class MapReader:
 
         flag_set = _SaveFacts(flags_raw, vars_raw)
         grid = MapGrid(columns=columns, rows=rows, blocks=tuple(blocks), attributes=attributes)
-        identity = self._identity(group, number, header, identity_verified)
-        layout_info = self._layout_info(header, layout)
+        identity = self._identity(group, number, header, True, layout_id)
+        layout_info = self._layout_info(header, layout, layout_ptr)
         partial = MapState(
             identity=identity,
             layout=layout_info,
@@ -335,13 +335,15 @@ class MapReader:
         )
 
     @staticmethod
-    def _identity(group: int, number: int, header: _Header, verified: bool) -> MapIdentity:
+    def _identity(
+        group: int, number: int, header: _Header, verified: bool, layout_id: int
+    ) -> MapIdentity:
         return MapIdentity(
             group=group,
             number=number,
             name=map_name(group, number),
             group_name=group_name(group),
-            layout_id=header.layout_id,
+            layout_id=layout_id,
             region_section_id=header.region_section_id,
             map_type=header.map_type,
             map_type_name=K.MAP_TYPE_NAMES.get(header.map_type, "?"),
@@ -357,7 +359,7 @@ class MapReader:
         )
 
     @staticmethod
-    def _layout_info(header: _Header, layout: _Layout) -> MapLayoutInfo:
+    def _layout_info(header: _Header, layout: _Layout, layout_ptr: int) -> MapLayoutInfo:
         return MapLayoutInfo(
             width=layout.width,
             height=layout.height,
@@ -366,7 +368,7 @@ class MapReader:
             border=layout.border,
             primary_tileset=layout.primary_ptr,
             secondary_tileset=layout.secondary_ptr,
-            layout_ptr=header.layout_ptr,
+            layout_ptr=layout_ptr,
         )
 
     def read_static(self, group: int, number: int) -> MapReadResult:
@@ -407,8 +409,8 @@ class MapReader:
             attributes=self._attributes_for(layout, blocks),
         )
         base = MapState(
-            identity=self._identity(group, number, header, True),
-            layout=self._layout_info(header, layout),
+            identity=self._identity(group, number, header, True, header.layout_id),
+            layout=self._layout_info(header, layout, header.layout_ptr),
             grid=grid,
         )
         return self._assemble(
@@ -468,21 +470,65 @@ class MapReader:
         header = rom.u32(base + 4 * number, "gMapGroup entry") if _rom_ok(base) else 0
         return header if _rom_ok(header, 0x1C) else None
 
-    def _verify_identity(self, group: int, number: int, header_raw: bytes) -> bool:
+    def _verify_identity(
+        self, group: int, number: int, header_raw: bytes, header: _Header, sb1_layout_id: int
+    ) -> tuple[int, int]:
+        """Return the effective ``(layout pointer, layout id)`` or raise on a mismatch.
+
+        The RAM copy normally equals the ROM header of ``(group, number)``. pret
+        ``setmaplayoutindex`` (src/overworld.c ``SetCurrentMapLayout``) rewrites only
+        ``SaveBlock1.mapLayoutId`` and ``gMapHeader.mapLayout``, so the copy then differs in the
+        layout pointer alone (or not at all when both ids resolve to the same layout). That swap
+        is accepted only when every other byte matches, the saved id differs from the header id
+        and is inside the ROM ``gMapLayouts`` table, and the RAM pointer is exactly that table
+        entry. Anything else keeps failing closed.
+        """
         address = self.rom_header_address(group, number)
         if address is None:
             raise MapReadError(
                 "unknown_map", f"map ({group}, {number}) is not in the map group table"
             )
         rom_header = self._rom.read(address, 0x1C, f"MapHeader({group},{number})")
-        if rom_header != header_raw:
+        if rom_header == header_raw:
+            if header.layout_id == sb1_layout_id:
+                return header.layout_ptr, header.layout_id
+            # Both ids may still resolve to the same layout (duplicate table entries).
+            swapped = self._swapped_layout_ptr(rom_header, header_raw, header, sb1_layout_id)
+            if swapped is not None:
+                return swapped, sb1_layout_id
+            raise MapReadError(
+                "layout_id_mismatch",
+                f"gMapHeader.mapLayoutId {header.layout_id} != SaveBlock1.mapLayoutId "
+                f"{sb1_layout_id} (map change in flight?)",
+            )
+        swapped = self._swapped_layout_ptr(rom_header, header_raw, header, sb1_layout_id)
+        if swapped is None:
             raise MapReadError(
                 "header_identity_mismatch",
                 f"gMapHeader differs from the ROM header of ({group}, {number}) "
                 "(map change in flight, or a corrupt location)",
                 address,
             )
-        return True
+        return swapped, sb1_layout_id
+
+    def _swapped_layout_ptr(
+        self, rom_header: bytes, header_raw: bytes, header: _Header, sb1_layout_id: int
+    ) -> int | None:
+        """The RAM layout pointer when the header difference is a legitimate layout swap."""
+        pointer_off = self._f("MapHeader", "mapLayout")
+        if rom_header[pointer_off + 4 :] != header_raw[pointer_off + 4 :]:
+            return None
+        if sb1_layout_id == header.layout_id or not self._profile.has_symbol("gMapLayouts"):
+            return None
+        entry = self._profile.symbol("gMapLayouts")
+        if entry.size is None or not 1 <= sb1_layout_id or 4 * sb1_layout_id > entry.size:
+            return None
+        table_ptr = entry.address + 4 * (sb1_layout_id - 1)
+        if not _rom_ok(table_ptr, 4):
+            return None
+        if self._rom.u32(table_ptr, "gMapLayouts entry") != header.layout_ptr:
+            return None
+        return header.layout_ptr
 
     # -- ROM structures ----------------------------------------------------------------------
 

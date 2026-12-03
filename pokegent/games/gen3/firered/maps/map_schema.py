@@ -106,7 +106,8 @@ class MapIdentity(_Frozen):
     biking_allowed: bool
     allow_escaping: bool
     allow_running: bool
-    # True when the map header copy in RAM equals the ROM header at gMapGroups[group][number].
+    # True when the map header copy in RAM equals the ROM header at gMapGroups[group][number],
+    # or differs only by an accepted pret `setmaplayoutindex` layout swap.
     identity_verified: bool
 
 
