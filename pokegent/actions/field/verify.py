@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from pokegent.actions._exec.registry import VerifierSpec, VerifyContext
 from pokegent.actions.field import builder as B
-from pokegent.actions.field import cut_door, fishing, fly
+from pokegent.actions.field import cut_door, fishing, fly, thin_ice
 from pokegent.actions.field import evidence as E
 from pokegent.actions.field.boulder_options import PC_BOULDER
 from pokegent.actions.items import EffectClass, ItemCatalog
@@ -480,6 +480,12 @@ def verifier_specs(*, item_catalog: ItemCatalog | None = None) -> list[VerifierS
             cut_door.door_open,
             max_frames=1800,
             max_wall_s=60.0,
+        ),
+        VerifierSpec(
+            thin_ice.PC_FALL_DONE,
+            thin_ice.fall_done,
+            max_frames=600,
+            max_wall_s=30.0,
         ),
         VerifierSpec(B.PC_FLY, fly_done, max_frames=180, max_wall_s=20.0),
         VerifierSpec(B.PC_FLY_MAP_CANCEL, fly_map_cancelled, max_frames=1800, max_wall_s=90.0),

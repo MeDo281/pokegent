@@ -1948,6 +1948,8 @@ class NavigationAdapter:
             return str(kind)
         if kind == "waterfall":
             return option.id
+        if kind == "fall":
+            return option.id
         return None
 
     @staticmethod
@@ -1955,13 +1957,25 @@ class NavigationAdapter:
         if edge.kind == "surf":
             return edge.stable_key
         if edge.kind == "fall":
-            # A hole/thin-ice fall is executed by entering the ROM warp tile.  The graph uses a
-            # distinct edge kind so callers can describe the forced fall, while field.free keeps
-            # the existing warp option and executor.
+            # A hole/thin-ice fall with a ROM warp row is executed by entering that warp
+            # tile, so field.free keeps the existing warp option and executor.  Icefall
+            # Cave's thin ice has no warp row: its map-specific option id is the ice tile.
+            target = edge.target_dict()
+            if target.get("warp") is None:
+                at = target.get("at")
+                if isinstance(at, (tuple, list)) and len(at) == 2:
+                    return (
+                        f"fall:{edge.source.map_group}:{edge.source.map_number}:"
+                        f"{at[0]}:{at[1]}"
+                    )
             return edge.stable_key.replace("fall:", "warp:", 1)
         return edge.stable_key
 
     def _readable_step(self, edge: NavigationEdge) -> str:
+        if edge.kind == "fall" and edge.target_dict().get("warp") is None:
+            at = edge.target_dict().get("at")
+            if isinstance(at, (tuple, list)) and len(at) == 2:
+                return f"break the ice at ({at[0]},{at[1]}) and fall"
         if edge.kind in ("walk", "bike", "forced", "ledge", "surf", "waterfall", "fall"):
             direction = {"N": "north", "S": "south", "W": "west", "E": "east"}.get(
                 edge.direction or "", edge.direction or "forward"
@@ -2040,6 +2054,15 @@ class NavigationAdapter:
         if edge.kind == "fall":
             target = option.facts.get("target")
             edge_target = edge.target_dict()
+            if isinstance(target, dict) and target.get("kind") == "fall":
+                # Icefall Cave thin ice: the option names the ice tile itself.
+                at = edge_target.get("at")
+                return (
+                    isinstance(at, (tuple, list))
+                    and len(at) == 2
+                    and tuple(target.get("at", ())) == tuple(at)
+                    and tuple(target.get("dest", ())) == edge.destination.map_key
+                )
             if not isinstance(target, dict) or target.get("kind") != "warp":
                 return False
             if target.get("index") == edge_target.get("warp"):
