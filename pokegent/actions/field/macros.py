@@ -3073,18 +3073,32 @@ class FieldMacros:
         return self._run(ctx, lambda _state, _nav: target, press_a=True)
 
     def talk_to(self, ctx: StepContext):
+        claimable = _claimable_from(ctx.option)
         return self._run(
             ctx,
-            lambda st, nav: _find(st, nav, ctx.option.id),
+            lambda st, nav: _find(st, nav, ctx.option.id,
+                                   claimable_collect_npcs=claimable),
             press_a=True,
             complete_obstacle=ctx.option.facts.get("target", {}).get("kind") == "obstacle",
         )
 
     def pick_up(self, ctx: StepContext):
-        return self._run(ctx, lambda st, nav: _find(st, nav, ctx.option.id), press_a=True)
+        claimable = _claimable_from(ctx.option)
+        return self._run(
+            ctx,
+            lambda st, nav: _find(st, nav, ctx.option.id,
+                                   claimable_collect_npcs=claimable),
+            press_a=True,
+        )  # fmt: skip
 
     def interact_with(self, ctx: StepContext):
-        return self._run(ctx, lambda st, nav: _find(st, nav, ctx.option.id), press_a=True)
+        claimable = _claimable_from(ctx.option)
+        return self._run(
+            ctx,
+            lambda st, nav: _find(st, nav, ctx.option.id,
+                                   claimable_collect_npcs=claimable),
+            press_a=True,
+        )  # fmt: skip
 
     def use_pc(self, ctx: StepContext):
         """Walk to the ROM PC furniture and hand off to the existing PC scene owner."""
@@ -3766,14 +3780,48 @@ def _player_idle(obs: Observation) -> bool:
     )
 
 
-def _find(state: MapState, nav: N.Navigator, option_id: str) -> T.Target | None:
+def _find(
+    state: MapState,
+    nav: N.Navigator,
+    option_id: str,
+    *,
+    claimable_collect_npcs: frozenset[int] = frozenset(),
+) -> T.Target | None:
+    """Re-resolve the built option's target for execution.
+
+    ``option_id`` already identifies one concrete target.  For a ``talk:`` option the
+    builder may have proven that the NPC is a claimable collect source (hidden flag set
+    in RAM, locked, spawned_by None) -- the option facts carry that ``claimable_collect_npcs``
+    set.  Re-running enumerate_targets without the proof would silently drop the hidden
+    gem-giver again (the generic set-hidden refusal), so _find threads it back in exactly
+    like the builder does.  The exemption still only ever lifts the refusal for the
+    local_id named in the claimable set, never for fight/unknown targets.
+    """
     required_npc = None
     if option_id.startswith("talk:"):
         required_npc = int(option_id.removeprefix("talk:"))
-    for target in T.enumerate_targets(state, nav, training=True, required_npc=required_npc):
+    exempt = (
+        required_npc in claimable_collect_npcs if required_npc is not None else False
+    )
+    for target in T.enumerate_targets(
+        state,
+        nav,
+        training=True,
+        required_npc=required_npc,
+        exempt_required_npc_hidden=exempt,
+        claimable_collect_npcs=claimable_collect_npcs,
+    ):
         if target.option_id == option_id:
             return target
     return None
+
+
+def _claimable_from(option) -> frozenset[int]:
+    """Read the builder-proven claimable collect NPC set off a built talk option."""
+    raw = (option.facts or {}).get("claimable_collect_npcs") or ()
+    if isinstance(raw, (set, frozenset, list, tuple)):
+        return frozenset(int(x) for x in raw)
+    return frozenset()
 
 
 def _dest(ctx: StepContext) -> tuple[int, int] | None:

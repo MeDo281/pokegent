@@ -13,6 +13,7 @@ must surface the talk option for exactly those validated collect NPCs while
 leaving the generic set-hidden refusal untouched for fight/unknown targets.
 """
 import pokegent.actions.field.nav as N
+from pokegent.actions.field.macros import _find
 from pokegent.actions.field.targets import object_targets
 from pokegent.games.gen3.firered.maps.map_schema import (
     MapGrid,
@@ -181,3 +182,38 @@ def test_collect_npc_blanket_refusal_not_loosened_for_non_objective():
         claimable_collect_npcs=frozenset({1}),  # proves 1, not 8
     )
     assert all(t.option_id != "talk:8" for t in other_targets)
+
+
+def test_executor_refind_resolves_hidden_collect_npc_only_when_proof_carried():
+    """The talk option surfaces at build time, but the executor re-resolves it at run
+    time via macros._find().  If the proof is not carried onto the option the hidden
+    gem-giver is dropped again (target_gone, inputs:0, E_POSTCONDITION_NOT_MET).
+    """
+    npc = _gem_giver()
+    state = _state((npc,))
+    nav = N.Navigator(state)
+
+    # RED -- live failure reproduced: without the claimable proof the executor cannot
+    # find the hidden (RAM flag set) gem-giver, exactly the live-0544 inputs:0 failure.
+    assert _find(state, nav, "talk:1") is None
+
+    # GREEN -- once the builder threads the proven set onto the option facts, the
+    # executor re-resolves the same target and interaction can start.
+    target = _find(state, nav, "talk:1", claimable_collect_npcs=frozenset({1}))
+    assert target is not None
+    assert target.option_id == "talk:1"
+
+    # The generic refusal stays for any NPC not named by the proof.
+    other = _gem_giver(local_id=8)
+    other_state = _state((other,))
+    assert _find(other_state, N.Navigator(other_state), "talk:8",
+                 claimable_collect_npcs=frozenset({1})) is None
+
+
+def test_executor_refind_carries_full_claimable_set_for_proven_option():
+    npc = _gem_giver(local_id=1)
+    state = _state((npc,))
+    nav = N.Navigator(state)
+    # The option facts carry the whole proven set (macros._claimable_from reads it).
+    target = _find(state, nav, "talk:1", claimable_collect_npcs=frozenset({1}))
+    assert target is not None and target.option_id == "talk:1"
