@@ -19,7 +19,9 @@ FREE_SCENES = frozenset({"field.free", "field.darkness"})
 
 #: ``Task_Fishing`` dot rounds are 20 frames per dot; the terminal wait spans all of them.
 CAST_FRAMES = 300
-TERMINAL_FRAMES = 2400
+#: A no-bite cast holds the avatar for the whole roll and delivers the result as a button-wait
+#: dialog box, which can appear at the old 2400 boundary; give it real margin.
+TERMINAL_FRAMES = 3600
 #: A bite unlocks the controls and starts the wild battle in the same step.  Requiring the free
 #: field to stay settled rejects that one-frame window; the no-bite/got-away path is stable.
 FREE_SETTLE_FRAMES = 120
@@ -56,6 +58,31 @@ def free_field_settled(obs: Any) -> bool:
     )
 
 
+def _fishing_result_dialog(obs: Any) -> bool:
+    """A post-cast no-bite result arrives as a button-wait dialog box (not a battle).
+
+    ``Task_Fishing`` holds the avatar for the whole roll and delivers the no-bite/got-away result
+    as a message box (``waiting_for_button`` True, scene under ``dialog.*``), it does not return to
+    a flat settled field.  Treat that box as the no-battle terminal so the cast resolves instead of
+    timing out at ``TERMINAL_FRAMES``.  A ``dialog.printing`` pass (mid-roll) is not the terminal.
+    """
+    scene = getattr(obs, "scene", None)
+    if scene is None or getattr(scene, "scene_id", "").startswith(BATTLE_PREFIX):
+        return False
+    if not getattr(scene, "scene_id", "").startswith("dialog."):
+        return False
+    ui = _ui(obs)
+    if ui is None or ui.field is None or ui.text is None:
+        return False
+    if not (ui.field.valid is True and ui.text.valid is True):
+        return False
+    return bool(
+        ui.field.prevent_step is False
+        and ui.field.fade_active is False
+        and ui.text.waiting_for_button is True
+    )
+
+
 def _frame(snapshot: Any) -> int | None:
     value = getattr(snapshot, "emulator_frame", None)
     return value if isinstance(value, int) else None
@@ -75,6 +102,9 @@ class TerminalTracker:
     def __call__(self, obs: Any) -> bool:
         if battle_started(obs):
             self.outcome = "battle"
+            return True
+        if _fishing_result_dialog(obs):
+            self.outcome = "no_battle"
             return True
         if free_field_settled(obs):
             frame = _frame(getattr(obs, "snapshot", None))
@@ -122,6 +152,8 @@ def resolved(ctx: Any) -> bool:
     """
     scene = getattr(getattr(ctx, "scene", None), "scene_id", "")
     if scene.startswith(BATTLE_PREFIX):
+        return True
+    if _fishing_result_dialog(_Obs(ctx)):
         return True
     if not free_field_settled(_Obs(ctx)):
         return False
