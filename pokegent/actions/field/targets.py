@@ -351,6 +351,7 @@ def object_targets(
     *,
     required_npc: int | None = None,
     exempt_required_npc_hidden: bool = False,
+    claimable_collect_npcs: frozenset[int] = frozenset(),
 ) -> list[Target]:
     out = []
     for obj in state.objects:
@@ -378,7 +379,10 @@ def object_targets(
             and not (
                 exempt_required_npc_hidden
                 and obj.local_id == required_npc
-                and obj.hidden_flag_set is None
+                and (
+                    obj.hidden_flag_set is None
+                    or obj.local_id in claimable_collect_npcs
+                )
             )
         ):
             continue
@@ -642,6 +646,7 @@ def enumerate_targets(
     training: bool = False,
     required_npc: int | None = None,
     exempt_required_npc_hidden: bool = False,
+    claimable_collect_npcs: frozenset[int] = frozenset(),
 ) -> list[Target]:
     targets = [warp_target(state, nav, w) for w in state.warps]
     targets += edge_targets(state)
@@ -652,6 +657,7 @@ def enumerate_targets(
     targets += object_targets(
         state, nav, required_npc=required_npc,
         exempt_required_npc_hidden=exempt_required_npc_hidden,
+        claimable_collect_npcs=claimable_collect_npcs,
     )
     targets += pc_targets(state, nav)
     # Hidden items remain adapter facts, but their walk/face/dialog interaction is not

@@ -194,8 +194,8 @@ def resolve_collect_navigation(snapshot, resolved: ResolvedObjective | None, wor
             map_name=(
                 source.spawner_map_name or source.map_name if locked_to_spawner else source.map_name
             ),
-            x=source.x if source.status != "locked" and source.x is not None else None,
-            y=source.y if source.status != "locked" and source.y is not None else None,
+            x=source.x if not locked_to_spawner and source.x is not None else None,
+            y=source.y if not locked_to_spawner and source.y is not None else None,
             npc=(
                 source.spawned_by
                 if locked_to_spawner
