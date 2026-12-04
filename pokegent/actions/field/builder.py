@@ -616,14 +616,29 @@ class FieldBuilder:
             tiles = self._no_objective_local_tiles(
                 ctx, state, nav, fallback, with_goal=True
             )
+        obj_required_npc = required_npc if route_map == map_key else None
+        # A ROM-proven collect source can be a floor NPC gift whose hide flag is set
+        # (status "locked") but which is still claimable in place: 83feeda keeps its
+        # stand tile precisely because spawned_by is None (it is not a spawner refill).
+        # Surface the talk option for exactly those validated collect NPCs on this map
+        # without loosening the generic hidden-flag refusal for fight/unknown targets.
+        claimable_collect_npcs = frozenset(
+            source.object_id
+            for source in collect_sources
+            if source.map_key == map_key
+            and source.kind == "npc"
+            and source.status == "locked"
+            and source.spawned_by is None
+        )
         targets = T.enumerate_targets(
             state,
             nav,
             tiles=tiles,
-            required_npc=(required_npc if route_map == map_key else None),
+            required_npc=obj_required_npc,
             exempt_required_npc_hidden=(
                 objective is not None and objective.kind != "talk"
             ),
+            claimable_collect_npcs=claimable_collect_npcs,
             training=(
                 objective is not None
                 and (
