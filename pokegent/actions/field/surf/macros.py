@@ -106,7 +106,13 @@ class SurfMacros(M.FieldMacros):
         return self._run(ctx, lambda st, nav: resolve_landing(st, nav, x, y))
 
     @staticmethod
-    def _interaction_still_valid(state: MapState, approach: T.Approach, target: T.Target) -> bool:
+    def _interaction_still_valid(
+        state: MapState,
+        approach: T.Approach,
+        target: T.Target,
+        *,
+        claimable_collect_npcs: frozenset[int] = frozenset(),
+    ) -> bool:
         if target.kind == "surf":
             # the start rule on the fresh state: the water in front is still water the prompt
             # accepts
@@ -114,7 +120,9 @@ class SurfMacros(M.FieldMacros):
                 approach.face is not None
                 and start_surf(state, approach.face, from_xy=approach.stand).ok
             )
-        return M.FieldMacros._interaction_still_valid(state, approach, target)
+        return M.FieldMacros._interaction_still_valid(
+            state, approach, target, claimable_collect_npcs=claimable_collect_npcs
+        )
 
 
 def executor_specs(ledger: AttemptLedger | None = None) -> list[ExecutorSpec]:
