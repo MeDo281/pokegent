@@ -58,6 +58,19 @@ CARD_KEY_FLAG = 0x192
 ICEFALL_CAVE_1F = (1, 111)
 ICEFALL_CAVE_B1F = (1, 112)
 
+#: Dynamic-flagged warps whose destination is fixed game content.  FireRed still writes the
+#: MAP_DYNAMIC sentinel for a few fixed cave mouths, but the landing is static, so the
+#: map-transition graph may safely connect them.  Without an edge the destination map is
+#: invisible to the overapprox and postgame routing through the entrance fails (#488/#499).
+#: Keyed by source map key -> {(warp x, warp y): destination map key} (coordinates are the
+#: stable identity, since the row carries no usable destination).
+_DYNAMIC_WARP_TARGETS: dict[
+    tuple[int, int], dict[tuple[int, int], tuple[int, int]]
+] = {
+    # Mt Ember Exterior cave mouth -> Ruby Path B1F (post-game Ruby quest cave).
+    (1, 97): {(42, 39): (1, 103)},
+}
+
 _HM_REQUIREMENTS = {
     15: "cut",
     57: "surf",
@@ -306,6 +319,9 @@ class NavigationGraph:
         item_names: dict[int, str] | None = None,
         profile: Any = None,
         _materialize: bool = False,
+        dynamic_warp_targets: (
+            dict[tuple[int, int], dict[tuple[int, int], tuple[int, int]]] | None
+        ) = None,
     ) -> None:
         if type(_materialize) is not bool:
             raise TypeError("_materialize must be an exact bool")
@@ -315,6 +331,13 @@ class NavigationGraph:
             provider = FireRedMapProvider()
         self.provider = provider
         self.maps = maps
+        #: Source map -> {(warp x, warp y): destination map key} for warps the engine reads as
+        #: MAP_DYNAMIC whose landing is actually fixed game content.
+        self._dynamic_warp_targets = (
+            {key: dict(rows) for key, rows in _DYNAMIC_WARP_TARGETS.items()}
+            if dynamic_warp_targets is None
+            else {key: dict(rows) for key, rows in dynamic_warp_targets.items()}
+        )
         self._puzzle_table: Any = _PUZZLES_UNLOADED
         self._blocking_object_indexes: dict[
             tuple[int, int],
@@ -543,8 +566,9 @@ class NavigationGraph:
 
         for key, state in self.maps.items():
             for warp in state.warps:
-                if not warp.dynamic:
-                    connect(key, (warp.dest_group, warp.dest_number))
+                destination = self._resolved_warp_dest(key, warp)
+                if destination is not None:
+                    connect(key, destination)
             for connection in state.connections:
                 connect(key, (connection.dest_group, connection.dest_number))
         for key, rows in self._elevators.items():
@@ -710,6 +734,19 @@ class NavigationGraph:
         state = self.maps[map_key]
         return NavigationNode(map_key[0], map_key[1], x, y, state.elevation(x, y))
 
+    def _resolved_warp_dest(
+        self, source_map: tuple[int, int], warp: WarpInfo
+    ) -> tuple[int, int] | None:
+        """Return the real destination map key of ``warp``.
+
+        Static warps carry it directly; a dynamic-flagged warp only resolves when the map's
+        fixed-destination override knows it (see ``_DYNAMIC_WARP_TARGETS``).  ``None`` means
+        the transition cannot be resolved statically and must stay out of the graph.
+        """
+        if not warp.dynamic:
+            return (warp.dest_group, warp.dest_number)
+        return self._dynamic_warp_targets.get(source_map, {}).get((warp.x, warp.y))
+
     def warp_destination(
         self, source_map: tuple[int, int], warp_index: int
     ) -> NavigationNode | None:
@@ -717,9 +754,12 @@ class NavigationGraph:
         warp = (
             next((row for row in state.warps if row.index == warp_index), None) if state else None
         )
-        if warp is None or warp.dynamic:
+        if warp is None:
             return None
-        return self._warp_landing(warp)
+        dest_key = self._resolved_warp_dest(source_map, warp)
+        if dest_key is None:
+            return None
+        return self._warp_landing(warp, dest_key=dest_key)
 
     def elevator_edges(
         self,
@@ -1459,8 +1499,14 @@ class NavigationGraph:
         capabilities: CapabilityState,
     ) -> NavigationEdge | None:
         if warp.dynamic:
-            return None
-        destination = self._warp_landing(warp, capabilities)
+            dest_key = self._resolved_warp_dest(
+                (state.identity.group, state.identity.number), warp
+            )
+            if dest_key is None:
+                return None
+        else:
+            dest_key = None
+        destination = self._warp_landing(warp, capabilities, dest_key=dest_key)
         if destination is None:
             return None
         tile_kind = warp.tile_kind
@@ -1556,9 +1602,13 @@ class NavigationGraph:
         return candidates[0] if len(candidates) == 1 else None
 
     def _warp_landing(
-        self, warp: WarpInfo, capabilities: CapabilityState = CapabilityState()
+        self,
+        warp: WarpInfo,
+        capabilities: CapabilityState = CapabilityState(),
+        dest_key: tuple[int, int] | None = None,
     ) -> NavigationNode | None:
-        dest_key = (warp.dest_group, warp.dest_number)
+        if dest_key is None:
+            dest_key = (warp.dest_group, warp.dest_number)
         state = self._state_for(dest_key, capabilities)
         if state is None:
             return None
