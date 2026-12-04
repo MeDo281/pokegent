@@ -85,6 +85,19 @@ def test_no_resolved_or_no_route_is_empty():
     assert FieldBuilder._in_map_forward_walk_tiles(plan, (3, 3), _resolved())  # sanity
 
 
+def test_leading_surf_edge_does_not_hide_walk_leg_toward_target():
+    """Pinch lens (resolved on the SAME map): a surf/forced leg on the current map BEFORE the
+    walk legs must not hide the walk legs that approach the target map's exit (live: One Island
+    Kindle Road -> Mt Ember Exterior stranded pre-Ruby, only surf/bike offered)."""
+    plan = _plan(walk_count=4)
+    surf = _edge("surf", 3, 3, 8, 22, 3, 3, 8, 21, "surf:0")
+    plan = replace(plan, route=(surf, *plan.route))
+    tiles = FieldBuilder._in_map_forward_walk_tiles(plan, (3, 3), _resolved())
+    assert len(tiles) >= 4  # the walk legs toward the exit are surfaced despite leading surf
+    assert all(isinstance(x, int) and isinstance(y, int) for x, y in tiles)
+
+
+
 def _crossing_frame():
     state = _state(())
     state = state.model_copy(update={"player": state.player.model_copy(update={

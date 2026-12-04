@@ -2226,6 +2226,13 @@ class FieldBuilder:
             if (src.map_group, src.map_number) != map_key:
                 continue  # we only cross THIS map first
             if edge.kind not in ("walk", "bike", "ledge", "forced"):
+                if not out:
+                    # A pinch lens (water-surrounded tile, e.g. One Island Kindle Road) can plan
+                    # a surf/forced/connection leg on the CURRENT map BEFORE the walk legs that
+                    # actually approach the target map's exit.  Skip it so the leading walk leg is
+                    # still surfaced; once a walk prefix is found, keep the original stop-before-
+                    # the-exit contract (issue #56).
+                    continue
                 # The plan leaves the current map via its border connection / warp next; any
                 # pure walk prefix on this map has already been collected.
                 break
