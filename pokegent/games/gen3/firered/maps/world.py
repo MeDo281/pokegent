@@ -1138,6 +1138,13 @@ class WorldAdapter:
                     kind = "npc"
                     checked, set_flags = _flags(cmds, "checkflag"), _flags(cmds, "setflag")
                     taken_flag = next((flag for flag in set_flags if flag in checked), None)
+                    # A pickup script may `setflag FLAG_GOT_<X>` unconditionally (no preceding
+                    # `checkflag`), so the checked-superset above finds no taken flag -- e.g. the
+                    # Mt Ember Ruby Path B5F gem object `setflag FLAG_GOT_RUBY` (733) with no
+                    # checkflag.  Fall back to the first setflag (mirroring the item_ball branch)
+                    # so an already-consumed source is classified `used`, not `locked`/claimable.
+                    if taken_flag is None and set_flags:
+                        taken_flag = set_flags[0]
                 rows.append(
                     (
                         group,
