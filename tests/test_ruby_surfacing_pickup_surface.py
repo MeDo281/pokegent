@@ -14,7 +14,7 @@ leaving the generic set-hidden refusal untouched for fight/unknown targets.
 """
 import pokegent.actions.field.nav as N
 from pokegent.actions.field.macros import _find
-from pokegent.actions.field.targets import enumerate_targets, object_targets
+from pokegent.actions.field.targets import object_targets
 from pokegent.games.gen3.firered.maps.map_schema import (
     MapGrid,
     MapIdentity,
