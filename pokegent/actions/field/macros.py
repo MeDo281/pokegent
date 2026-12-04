@@ -3156,6 +3156,12 @@ class FieldMacros:
         progressed = False
         interaction_started = False
         ordinary_land = ctx.args.get("ordinary_land") is True
+        claimable_collect_npcs = frozenset(
+            (ctx.option.facts or {}).get("claimable_collect_npcs") or ()
+        )
+        # Thread the claimable proof into _adopt's interrupted-approach fallback too, so a
+        # set-hidden claimable NPC (gem-giver) is not re-refused mid-walk. Reset per _run.
+        self._claimable_collect_npcs = claimable_collect_npcs
         try:
             target = resolve(state0, N.Navigator(state0))
             if target is None:
@@ -3188,7 +3194,9 @@ class FieldMacros:
                     progressed = walk.steps > 0
                     return
                 outcome = yield from self._follow(
-                    walk, plan, target, start_map, ordinary_land=ordinary_land
+                    walk, plan, target, start_map,
+                    ordinary_land=ordinary_land,
+                    claimable_collect_npcs=claimable_collect_npcs,
                 )
                 if outcome == "replan":
                     walk.replans += 1
@@ -3501,6 +3509,7 @@ class FieldMacros:
     def _follow(
         self, walk: _Walk, plan: T.Plan, target: T.Target, start_map: tuple[int, int],
         *, ordinary_land: bool = False,
+        claimable_collect_npcs: frozenset[int] = frozenset(),
     ) -> Generator[Step, Observation, str]:
         """Walk ``plan``. Returns ``arrived`` | ``engaged`` | ``replan`` | ``left_map`` |
         ``failed``.
@@ -3607,7 +3616,7 @@ class FieldMacros:
             # no moves left: standing on the approach tile; the final action may need a facing
             if want is not None:
                 if target.final == "talk" and not self._interaction_still_valid(
-                    state, plan.approach, target
+                    state, plan.approach, target, claimable_collect_npcs=claimable_collect_npcs
                 ):
                     return "replan"
                 if player.facing != want:
@@ -3691,7 +3700,12 @@ class FieldMacros:
                         interaction[1].kind == "obstacle"
                         or interaction[1].info.get("objective_target") is True
                     )
-                    and self._at_interaction_boundary(m, *interaction)
+                    and self._at_interaction_boundary(
+                        m, *interaction,
+                        claimable_collect_npcs=getattr(
+                            self, "_claimable_collect_npcs", frozenset()
+                        ),
+                    )
                 ):
                     walk.state = m
                     walk.phase = "interact"
@@ -3713,18 +3727,31 @@ class FieldMacros:
 
     @classmethod
     def _at_interaction_boundary(
-        cls, state: MapState, approach: T.Approach, target: T.Target
+        cls,
+        state: MapState,
+        approach: T.Approach,
+        target: T.Target,
+        *,
+        claimable_collect_npcs: frozenset[int] = frozenset(),
     ) -> bool:
         player = state.player
         return bool(
             player is not None
             and (player.avatar_x, player.avatar_y) == approach.stand
             and (approach.face is None or player.facing == approach.face)
-            and cls._interaction_still_valid(state, approach, target)
+            and cls._interaction_still_valid(
+                state, approach, target, claimable_collect_npcs=claimable_collect_npcs
+            )
         )
 
     @staticmethod
-    def _interaction_still_valid(state: MapState, approach: T.Approach, target: T.Target) -> bool:
+    def _interaction_still_valid(
+        state: MapState,
+        approach: T.Approach,
+        target: T.Target,
+        *,
+        claimable_collect_npcs: frozenset[int] = frozenset(),
+    ) -> bool:
         """The thing to talk to is still in front of the standing tile (NPCs wander)."""
         if target.kind in ("sign", "pc") or approach.face is None:
             return True
@@ -3732,7 +3759,15 @@ class FieldMacros:
         front = (approach.stand[0] + vx, approach.stand[1] + vy)
         local_id = target.info.get("local_id")
         obj = state.object_by_local_id(local_id) if local_id is not None else None
-        if obj is None or obj.hidden_flag_set is True:
+        if obj is None:
+            return False
+        # A claimable collect NPC (gem-giver, gift-giver, key-item pedant) is a
+        # set-hidden object by design (status=locked). Allow it through the
+        # hidden-flag abort so the zero-step talk approach can press A in place;
+        # mirror the exemption 3b26b46e/23baac2 already teach the builder and
+        # _find. Never loosens refusal for fight/unknown hidden NPCs: they are
+        # not in the proven claimable proof set.
+        if obj.hidden_flag_set is True and local_id not in claimable_collect_npcs:
             return False
         if target.kind == "obstacle":
             return (obj.x, obj.y) == front

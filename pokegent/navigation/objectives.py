@@ -185,6 +185,30 @@ def resolve_collect_navigation(snapshot, resolved: ResolvedObjective | None, wor
     if len(sources) == 1:
         source = sources[0]
         locked_to_spawner = source.status == "locked" and source.spawned_by is not None
+        # Scripted pedestal/trigger, not a talking NPC.  A locked collect source with no
+        # spawner (spawned_by is None) is a hide-flag-hidden object (e.g. the Mt Ember Ruby
+        # Path B5F gem, item 373, object 1 @(7,7), hide flag 138 SET): it is genuinely absent
+        # from the live object list in-game, so an adjacent ``talk`` against it fires nothing
+        # (before_hash==after_hash).  Resolve it to a TILE/trigger target (npc=None, stand on
+        # the trigger tile) so the planner routes to the scripted interaction, never to ``talk``.
+        scripted_trigger = (
+            source.status == "locked"
+            and source.spawned_by is None
+            and source.kind == "npc"
+            and source.x is not None
+            and source.y is not None
+        )
+        if scripted_trigger:
+            trigger = ResolvedTarget(
+                group=source.map_key[0],
+                number=source.map_key[1],
+                map_name=source.map_name,
+                x=source.x,
+                y=source.y,
+                npc=None,
+                item=resolved.target.item,
+            )
+            return replace(resolved, navigation_target=trigger, navigation_reason=None), sources
         target_map = (
             source.spawner_map_key or source.map_key if locked_to_spawner else source.map_key
         )
