@@ -8,10 +8,10 @@ in the proven claimable proof set is allowed through; any other hidden NPC is
 still refused.
 """
 
+from test_field_targets_hidden_flags import _object, _state
+
 import pokegent.actions.field.macros as M
 from pokegent.actions.field.targets import Approach, Target
-
-from test_field_targets_hidden_flags import _state, _object
 
 
 def _claimable_target(local_id: int = 1) -> Target:

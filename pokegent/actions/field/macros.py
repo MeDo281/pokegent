@@ -3156,7 +3156,9 @@ class FieldMacros:
         progressed = False
         interaction_started = False
         ordinary_land = ctx.args.get("ordinary_land") is True
-        claimable_collect_npcs = frozenset((ctx.option.facts or {}).get("claimable_collect_npcs") or ())
+        claimable_collect_npcs = frozenset(
+            (ctx.option.facts or {}).get("claimable_collect_npcs") or ()
+        )
         # Thread the claimable proof into _adopt's interrupted-approach fallback too, so a
         # set-hidden claimable NPC (gem-giver) is not re-refused mid-walk. Reset per _run.
         self._claimable_collect_npcs = claimable_collect_npcs
@@ -3700,7 +3702,9 @@ class FieldMacros:
                     )
                     and self._at_interaction_boundary(
                         m, *interaction,
-                        claimable_collect_npcs=getattr(self, "_claimable_collect_npcs", frozenset()),
+                        claimable_collect_npcs=getattr(
+                            self, "_claimable_collect_npcs", frozenset()
+                        ),
                     )
                 ):
                     walk.state = m
