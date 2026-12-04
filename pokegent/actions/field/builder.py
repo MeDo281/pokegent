@@ -616,6 +616,27 @@ class FieldBuilder:
             tiles = self._no_objective_local_tiles(
                 ctx, state, nav, fallback, with_goal=True
             )
+        # A same-map collect/talk objective whose target tile the planner cannot reach
+        # (sealed floor: ``blocked_route`` is a self-map dead end) must still offer the
+        # adjacent walk tiles.  ``_objective_tiles`` keeps the target tile, so the
+        # ``not tiles`` goal-less fallback above never fires; but that tile is UNAVAILABLE,
+        # so ``enumerate_targets`` cannot plan to it and emits NO walk/move option at all
+        # (live Mt Ember Ruby Path B5F, collect item 373 at tile (7,7) left the player
+        # trapped).  Recover the ordinary adjacent walk tiles toward the sealed target.
+        if (
+            resolved is not None
+            and resolved.objective.kind in {"collect", "talk"}
+            and tiles
+            and not any(
+                T.plan_target(nav, search, T.tile_target(state, x, y)) is not None
+                for x, y in tiles
+            )
+        ):
+            local_walk = self._no_objective_local_tiles(
+                ctx, state, nav, nav.search(ordinary_land=True), with_goal=True
+            )
+            if local_walk:
+                tiles = tuple(dict.fromkeys((*tiles, *local_walk)))
         obj_required_npc = required_npc if route_map == map_key else None
         # A ROM-proven collect source can be a floor NPC gift whose hide flag is set
         # (status "locked") but which is still claimable in place: 83feeda keeps its
