@@ -620,6 +620,14 @@ class FieldMacros:
                 **walk_budget,
             ),  # fmt: skip
             ExecutorSpec(
+                B.CLAIM_COLLECT,
+                ExecutionKind.INTENT,
+                self.claim_collect,
+                args={"x": coord, "y": coord, "local_id": Arg(int, min=1, max=254)},
+                allowed_scenes=allowed,
+                **walk_budget,
+            ),  # fmt: skip
+            ExecutorSpec(
                 B.USE_PC,
                 ExecutionKind.INTENT,
                 self.use_pc,
@@ -3107,6 +3115,33 @@ class FieldMacros:
     def walk_to(self, ctx: StepContext):
         x, y = ctx.args["x"], ctx.args["y"]
         return self._run(ctx, lambda st, nav: T.tile_target(st, x, y), at_tile=(x, y))
+
+    def claim_collect(self, ctx: StepContext):
+        """In-place claim of a hide-flag-hidden collect source the player is already on.
+
+        The B5F Ruby gem-giver is a set-hidden object (absent from the live object list,
+        status=locked, spawned_by None): there is no NPC to walk-to-and-talk-at.  The builder
+        only emits this option once the player IS on the gem trigger tile, so the target is a
+        zero-step in-place talk -- press A on the pedestal, the script grants the item, and the
+        ``field.obstacle_cleared`` postcondition verifies the hide flag flipped.
+        """
+        x, y = ctx.args["x"], ctx.args["y"]
+        local_id = int(ctx.args["local_id"])
+
+        def resolve(state, nav):
+            p = state.player
+            stand = (p.avatar_x, p.avatar_y) if p is not None else (x, y)
+            return T.Target(
+                ctx.option.id,
+                "item",
+                "talk",
+                "Claim the collect item in place",
+                (T.Approach(stand, None),),
+                at=(x, y),
+                info={"local_id": local_id},
+            )
+
+        return self._run(ctx, resolve, press_a=True)
 
     def walk_in_grass(self, ctx: StepContext):
         return self._run_grass(ctx)
