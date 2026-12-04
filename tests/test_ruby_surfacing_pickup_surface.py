@@ -85,3 +85,36 @@ def test_map_scoped_collect_with_source_elsewhere_leaves_target_unchanged() -> N
     target = _resolve("collect", ResolvedTarget(group=9, number=9, item=RUBY),
                       collect_sources=lambda snapshot, it: (source,))
     assert target is None
+
+
+def test_locked_npc_gift_keeps_stand_tile_and_surfaces_talk() -> None:
+    """A floor-npc gift whose hide_flag is set gets status='locked' yet remains a
+    real claimable source (spawned_by is None: the NPC stands physically on its
+    tile). It must keep its x/y stand tile so the sealed floor surfaces the
+    walk-to-NPC and talk:1 gift option. Prior to the fix the blanket
+    ``status != 'locked'`` guard zeroed x/y to None for this live Ruby case."""
+    sx, sy = LIVE_TILE
+    source = CollectSource(LIVE_MAP, "Mt Ember Ruby Path B5F", LIVE_NPC, "npc",
+                           sx, sy, LIVE_ITEM, 0x30, "locked",
+                           spawned_by=None, taken_flag_id=None,
+                           spawner_map_key=None, spawner_map_name=None)
+    target = _resolve("collect", ResolvedTarget(group=1, number=102, item=LIVE_ITEM),
+                      collect_sources=lambda snapshot, it: (source,))
+    assert target is not None
+    assert (target.map_key, target.npc, target.item) == (LIVE_MAP, LIVE_NPC, LIVE_ITEM)
+    assert (target.x, target.y) == (sx, sy)
+
+
+def test_locked_spawner_source_keeps_x_y_null() -> None:
+    """A locked source that is spawner-driven (spawned_by is not None) truly lacks a
+    stand tile: the item is not yet at the spawn site and routing goes through the
+    spawner NPC. x/y must stay None (no fabricated stand tile)."""
+    source = CollectSource(LIVE_MAP, "Mt Ember Ruby Path B5F", LIVE_NPC, "npc",
+                           0, 0, LIVE_ITEM, 0x30, "locked",
+                           spawned_by=3, taken_flag_id=None,
+                           spawner_map_key=LIVE_MAP, spawner_map_name="Mt Ember Ruby Path B5F")
+    target = _resolve("collect", ResolvedTarget(group=1, number=102, item=LIVE_ITEM),
+                      collect_sources=lambda snapshot, it: (source,))
+    assert target is not None
+    assert target.x is None and target.y is None
+    assert target.npc == 3  # routed via the spawner NPC
