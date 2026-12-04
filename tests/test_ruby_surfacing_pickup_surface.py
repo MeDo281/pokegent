@@ -1,5 +1,7 @@
 """Collect-source NPC gift surfacing for the Mt Ember Ruby Path B5F gem-giver.
 
+Live Ruby is item 373 gifted by NPC local_id=1 at tile (7,7) on map (1,102).
+
 A floor NPC gift can be a ROM-proven claimable collect source for the current
 collect objective (item 373) even while its hide flag is set in RAM -- the
 collect resolver keeps its stand tile because spawned_by is None (it is not a
@@ -217,3 +219,44 @@ def test_executor_refind_carries_full_claimable_set_for_proven_option():
     # The option facts carry the whole proven set (macros._claimable_from reads it).
     target = _find(state, nav, "talk:1", claimable_collect_npcs=frozenset({1}))
     assert target is not None and target.option_id == "talk:1"
+
+
+def test_item_ball_key_item_pickup_carries_approach_coordinates() -> None:
+    source = _source(kind="item_ball", x=29, y=11)
+    target = _resolve("collect", ResolvedTarget(item=RUBY),
+                      collect_sources=lambda snapshot, item: (source,))
+    assert target is not None
+    assert (target.x, target.y) == (source.x, source.y)
+
+
+# Live Ruby is item 373 gifted by NPC local_id=1 at tile (7,7) on map (1,102).
+LIVE_ITEM = 373
+LIVE_MAP = (1, 102)
+LIVE_NPC = 1
+LIVE_TILE = (7, 7)
+
+
+def test_map_scoped_collect_surfaces_npc_gift_on_that_map() -> None:
+    """A collect objective whose target names only a map (group/number, no x/y/npc)
+    must still resolve the ``npc`` gift source on that map. Prior to the fix the
+    ``map_key is None`` gate in ``is_collect_item`` dropped map-scoped collect
+    objectives entirely, so the sealed floor offered no walk-to-NPC or talk option
+    (the live Ruby B5F blocker). ``map_key`` is a read-only property of group/number,
+    so a map-scoped target is expressed via those two fields."""
+    sx, sy = LIVE_TILE
+    source = CollectSource(LIVE_MAP, "Mt Ember Ruby Path B5F", LIVE_NPC, "npc",
+                           sx, sy, LIVE_ITEM, 0x30, "available")
+    target = _resolve("collect", ResolvedTarget(group=1, number=102, item=LIVE_ITEM),
+                      collect_sources=lambda snapshot, it: (source,))
+    assert target is not None
+    assert (target.map_key, target.npc, target.item) == (LIVE_MAP, LIVE_NPC, LIVE_ITEM)
+    assert (target.x, target.y) == (sx, sy)
+
+
+def test_map_scoped_collect_with_source_elsewhere_leaves_target_unchanged() -> None:
+    # If the target names a map but no source for this item lives on it (source is
+    # elsewhere in the ROM), do not emit a misleading "no source" navigation reason.
+    source = _source()  # on (1,137), not the named map
+    target = _resolve("collect", ResolvedTarget(group=9, number=9, item=RUBY),
+                      collect_sources=lambda snapshot, it: (source,))
+    assert target is None
