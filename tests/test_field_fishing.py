@@ -376,3 +376,34 @@ def test_real_fishing_spec_pins_the_interrupt_policy_and_boundary_scenes():
     # window-0 printer fallback (advance). The fishing flow itself runs inside one WaitUntil.
     assert {"scene.unknown", "field.free", "dialog.advance"} <= spec.allowed_scenes
     assert "dialog.printing" not in spec.allowed_scenes
+
+
+def test_kindle_road_no_bite_result_on_a_dialog_resolves_as_no_battle():
+    """A no-bite cast on the Kindle Road water edge returns as a button-wait dialog, not a
+    settled free field; the terminal and the postcondition must both accept that box.
+    """
+    from pokegent.actions.field import fishing
+
+    # Terminal receives the no-bite box scene under dialog.* (waiting_for_button True).
+    obs = _obs(scene="dialog.advance", text_waiting=True, frame=3600)
+    tracker = fishing.TerminalTracker()
+    assert tracker(obs) is True
+    assert tracker.outcome == "no_battle"
+
+    # resolved() accepts the dialog as a real attempt (no settled-field settle window needed).
+    from types import SimpleNamespace as _NS
+
+    ctx = _NS(
+        scene=SimpleNamespace(scene_id="dialog.advance", busy=False),
+        before=_obs(scene="field.free", frame=0).snapshot,
+        after=_obs(scene="dialog.advance", text_waiting=True, frame=3600).snapshot,
+    )
+    assert fishing.resolved(ctx) is True
+
+    # A spurious tiny snapshot gap must not satisfy the plain settled-free-field path.
+    settled_ctx = _NS(
+        scene=SimpleNamespace(scene_id="field.free", busy=False),
+        before=_obs(scene="field.free", frame=100).snapshot,
+        after=_obs(scene="field.free", frame=100).snapshot,
+    )
+    assert fishing.resolved(settled_ctx) is False
