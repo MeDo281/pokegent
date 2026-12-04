@@ -802,10 +802,10 @@ class FieldBuilder:
                 # inputs:0).  Only ever lists provably-claimable local_ids.
                 local_id = target.info.get("local_id")
                 if local_id in claimable_collect_npcs:
-                    option = option.model_copy(update={
-                        "facts": FrozenDict({**option.facts,
-                                             "claimable_collect_npcs": sorted(claimable_collect_npcs)}),
-                    })
+                    claimable = {"claimable_collect_npcs": sorted(claimable_collect_npcs)}
+                    option = option.model_copy(
+                        update={"facts": FrozenDict({**option.facts, **claimable})}
+                    )
             if target.kind == "tile" and target.at in local_tiles:
                 option = option.model_copy(update={
                     "executor_args": FrozenDict({**option.executor_args, "ordinary_land": True}),
