@@ -49,7 +49,6 @@ def resolve_collect_navigation(snapshot, resolved: ResolvedObjective | None, wor
     is_collect_item = (
         resolved.objective.kind == "collect"
         and resolved.target.item is not None
-        and resolved.target.map_key is None
     )
     dex_probe = next(
         (probe for probe in probe_leaves(resolved.objective.success_probes)
@@ -175,6 +174,14 @@ def resolve_collect_navigation(snapshot, resolved: ResolvedObjective | None, wor
         )
         return replace(resolved, navigation_target=None, navigation_reason=reason), sources
     sources = world.collect_sources(snapshot, resolved.target.item)
+    if resolved.target.map_key is not None:
+        further = tuple(s for s in sources if s.map_key == resolved.target.map_key)
+        if not further:
+            # The target names a map but no collect source for this item lives on it
+            # (the source is elsewhere in the ROM). Leave routing unchanged rather than
+            # emit a misleading "no source" reason for a legitimately off-map objective.
+            return resolved, sources
+        sources = further
     if len(sources) == 1:
         source = sources[0]
         locked_to_spawner = source.status == "locked" and source.spawned_by is not None
