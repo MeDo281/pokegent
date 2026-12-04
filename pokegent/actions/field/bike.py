@@ -43,6 +43,17 @@ def moves_player(option: Option) -> bool:
     return option.chooseable and option.executor_ref in MOVEMENT_EXECUTORS
 
 
+#: Off-map relocations that change map but are not a walk/warp/surf on the current map.
+#: A mounted player with only these chooses (Fly/Dig up, objective on the current map)
+#: cannot move toward it on foot, so the dismount fallback must not be suppressed by them.
+_OFF_MAP_ONLY_EXECUTORS = frozenset({"field.use_fly", "field.use_dig_teleport"})
+
+
+def _has_ground_move(option: Option) -> bool:
+    """Whether ``option`` is a ground movement offer (excludes Fly/Dig off-map relocations)."""
+    return moves_player(option) and option.executor_ref not in _OFF_MAP_ONLY_EXECUTORS
+
+
 def has_bicycle(snapshot: StateSnapshot) -> bool:
     return snapshot.usable and any(
         item.item_id == BICYCLE_ITEM_ID and item.quantity > 0
@@ -106,7 +117,7 @@ def ensure_dismount_fallback(
         return composed
     if not has_bicycle(snapshot) and snapshot.registered_item != BICYCLE_ITEM_ID:
         return composed
-    if any(moves_player(option) for option in composed if option.id != "bike_off"):
+    if any(_has_ground_move(option) for option in composed if option.id != "bike_off"):
         return composed
     current = next((option for option in composed if option.id == "bike_off"), None)
     if current is not None and current.chooseable:
