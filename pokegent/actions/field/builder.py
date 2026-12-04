@@ -794,6 +794,18 @@ class FieldBuilder:
             )
             option = self._option(ctx, state, target, nav, target_search, relaxed,
                                   signature, objective, resolved)  # fmt: skip
+            if target.kind in ("npc", "item", "obstacle") and claimable_collect_npcs:
+                # Carry the builder-proven claimable collect NPC set onto the option facts
+                # so the executor's _find can re-resolve the same hidden gem-giver at run
+                # time (macros._claimable_from).  Without this the option surfaces but the
+                # executor drops it again via the generic set-hidden refusal (target_gone,
+                # inputs:0).  Only ever lists provably-claimable local_ids.
+                local_id = target.info.get("local_id")
+                if local_id in claimable_collect_npcs:
+                    option = option.model_copy(update={
+                        "facts": FrozenDict({**option.facts,
+                                             "claimable_collect_npcs": sorted(claimable_collect_npcs)}),
+                    })
             if target.kind == "tile" and target.at in local_tiles:
                 option = option.model_copy(update={
                     "executor_args": FrozenDict({**option.executor_args, "ordinary_land": True}),
