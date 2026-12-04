@@ -226,28 +226,45 @@ def _verb(scene: str, entry: MenuEntry) -> str:
     return ACTION_VERBS.get(entry.stable_key, entry.label.replace(" ", "_"))
 
 
-def _cant_use_here(snapshot: StateSnapshot, key: str) -> bool:
+def _cant_use_here(snapshot: StateSnapshot, key: str) -> str | None:
+    """Reason the party-action entry cannot be executed here, else ``None``.
+
+    Returns a short reason string (rendered to the model, underscores become spaces) or None
+    when the option stays executable.  A reason also removes the option's executor reference so
+    it can never be chosen into a hang.
+    """
     from pokegent.actions.field.fly import FLY_MAP_TYPES  # lazy: field imports this module
 
     state = getattr(snapshot, "map", None)
     if state is None or state.identity.identity_verified is not True:
-        return False  # Unknown map facts do not add a restriction to the ROM's menu.
+        return None  # Unknown map facts do not add a restriction to the ROM's menu.
     identity = state.identity
     # pret src/party_menu.c SetUpFieldMove_Fly and src/fldeff_teleport.c
     # SetUpFieldMove_Teleport call overworld.c Overworld_MapTypeAllowsTeleportAndFly.
     if key in {"party_action:field_move:19", "party_action:field_move:100"}:
-        return identity.map_type not in FLY_MAP_TYPES
+        return "cant_use_here" if identity.map_type not in FLY_MAP_TYPES else None
     # pret src/fldeff_dig.c SetUpFieldMove_Dig -> item_use.c CanUseEscapeRopeOnCurrMap:
     # allowEscaping is authoritative, including caves where escaping is disabled.
     if key == "party_action:field_move:91":
-        return identity.allow_escaping is False
+        return "cant_use_here" if identity.allow_escaping is False else None
     # pret src/fldeff_flash.c SetUpFieldMove_Flash; include/constants/flags.h:
     # FLAG_SYS_FLASH_ACTIVE = SYS_FLAGS (0x800) + 6. flashLevel is current darkness.
     if key == "party_action:field_move:148":
         flags = getattr(snapshot, "flags", None)
-        return (identity.cave != 1 or state.flash_level == 0
-                or (flags is not None and flags.is_set(0x806)))
-    return False
+        if (identity.cave != 1 or state.flash_level == 0
+                or (flags is not None and flags.is_set(0x806))):
+            return "cant_use_here"
+        return None
+    # issue #491: using Strength from the party-action surface is not executable.  The
+    # DETERMINISTIC ``select`` selector can only drive the menu; confirming the entry closes the
+    # party and drops into the overworld/boulder interaction (and the first-use "Would you like to
+    # use STRENGTH?" prompt) it cannot settle, so its post-step busy-wait times out as
+    # E_WAIT_TIMEOUT_FRAMES (live-0433).  Strength boulders are owned by the field family
+    # (``strength:<id>`` and ``boulder_plan:<map>:<goal>`` from ``field.free``), so the party-action
+    # entry is directed there instead of being a legal action.
+    if key == "party_action:field_move:70":
+        return "use_strength_beside_the_boulder"
+    return None
 
 
 class StartPartyBuilder:
@@ -496,7 +513,7 @@ class StartPartyBuilder:
             legality=legality,
             facts={
                 **_facts(ctx, entry, novelty=novelty),
-                **({"reason": "cant_use_here"} if cant_use_here else {}),
+                **( {"reason": cant_use_here} if cant_use_here else {}),
             },
             executor_ref=(
                 (R.REF_GIVE if item_id is not None else R.REF_SELECT)
