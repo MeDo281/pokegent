@@ -13,9 +13,49 @@ from pokegent.actions.menu.start_party import refs as R
 from pokegent.games.gen3.firered.reader.schemas import StateSnapshot
 from pokegent.state.scenes import PriorityClass, SceneResult
 
+#: ``gPartyMenu.action`` values that mean an item/held-item transfer owns the screen. Such a list
+#: must never be treated as an idle resume list (B-cancel) while the transfer is unproven (#274).
+_GIVE_ACTIONS = frozenset(
+    {"use_item", "give_item", "give_pc_item", "give_mailbox_mail", "reusable_item"}
+)
+
 
 def _tasks(ui: Any) -> frozenset[str]:
     return frozenset(task.func.name for task in ui.tasks.active if task.func.name is not None)
+
+
+def _idle_resume_list(ui: Any, party: Any, task_names: frozenset[str]) -> bool:
+    """True when the party list is showing with no input owner committed to it.
+
+    A scripted handoff (e.g. a move tutor granting a move, ``PARTY_ACTION_MOVE_TUTOR``,
+    closes a dialog and leaves the party list open and idle: no live choose/submenu task and
+    no item transfer). Only B (close) is safe there. Fail closed: a transfer, a build modal,
+    an open list menu or a waiting printer all keep it busy.
+    """
+    if party is None or party.menu_type != 0:
+        return False
+    if getattr(party, "item_id", None) is not None or party.action_name in _GIVE_ACTIONS:
+        return False
+    text = getattr(ui, "text", None)
+    if text is not None and any(p.waiting_for_button for p in getattr(text, "printers", ())):
+        return False
+    menu = ui.menu
+    if menu is not None:
+        yes_no = getattr(menu, "yes_no", None)
+        if yes_no is not None and yes_no.window_in_use:
+            return False
+        choice = getattr(menu, "multichoice", None)
+        if choice is not None and choice.window_in_use:
+            return False
+        list_menu = getattr(menu, "list_menu", None)
+        if list_menu is not None and list_menu.window_in_use:
+            return False
+    # A tutor that just granted a move leaves the action byte at ``move_tutor`` (12) and only a
+    # no-op/recovery task; a fully idle resume list may have no task at all (the #415 case). Both
+    # are B-close only. Any other unclaimed task means an owner we do not know still holds input.
+    if party.action_name == "move_tutor":
+        return True
+    return not task_names
 
 
 def give_message_waiting(snapshot: Any, task_names: frozenset[str]) -> bool:
@@ -95,6 +135,10 @@ class StartPartyDetector:
             scene, phase = R.PARTY_LIST, "choose_mon"
         elif "Task_HandleMenuInput" in task_names:
             scene, phase = R.PARTY_LIST, "close_only"  # idle resume list: B closes it (fail-closed)
+        elif _idle_resume_list(ui, party, task_names):
+            # A move tutor granted a move and left the party list idle: offer B-cancel (tutor
+            # residue), never a permanent busy ``load_party`` that churns with 0 actions (#518).
+            scene, phase = R.PARTY_LIST, "close_only"
         else:
             scene, phase = R.PARTY_LIST, "load_party"
         busy = fade or building or phase == "load_party"
