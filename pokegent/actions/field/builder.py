@@ -98,6 +98,7 @@ PC_TEACH_TARGET_READY = "field.teach_target_ready"
 PC_TEACH_CANCELLED = "field.teach_cancelled"
 PICK_UP = "field.pick_up"
 WALK_TO = "field.walk_to"
+CLAIM_COLLECT = "field.claim_collect"
 FACE = "field.face"
 WAIT_SCRIPT = "field.wait_script"
 WALK_IN_GRASS = "field.walk_in_grass"
@@ -832,6 +833,15 @@ class FieldBuilder:
                     "executor_args": FrozenDict({**option.executor_args, "ordinary_land": True}),
                 })
             options.append(option)
+        # The Ruby - B5F pedestal collect: a hide-flag-hidden gem-giver (item 373, local_id 1,
+        # status=locked, spawned_by None) is absent from the live object list, so object_targets
+        # can never emit a ``talk`` for it and the frame leaves only warp/walk/sign tiles.  Once
+        # the player is already standing on the gem trigger tile the only legal way to collect it
+        # is an in-place claim (press A on the pedestal).  Emit it here, gated on the ROM-proven
+        # claimable set so the generic hidden-flag refusal is never loosened for non-claimables.
+        options += self._claim_collect_options(
+            state, resolved, collect_sources, claimable_collect_npcs
+        )
         # The Ruin Valley braille door is not an object: the ROM checks the party-menu Cut
         # move at a fixed tile/facing, so it is one map-specific offer.
         door_option = cut_door.offer(snap, state, nav, search)
@@ -2212,6 +2222,81 @@ class FieldBuilder:
                 if len(out) == cap:
                     break
         return tuple(out[:6])
+
+    def _claim_collect_options(
+        self,
+        state: MapState,
+        resolved: ResolvedObjective | None,
+        collect_sources,
+        claimable_collect_npcs: frozenset[int],
+    ) -> list[Option]:
+        """Emit an in-place claim for a hide-flag-hidden collect source the player is ON.
+
+        Mt Ember Ruby Path B5F: item 373 is gifted by an object (local_id 1) whose hide flag is
+        set (status=locked, spawned_by None), so it is absent from the live object list and
+        ``object_targets`` never produces a ``talk`` for it.  Once the sealed-floor walk-fallback
+        has moved the player onto the gem trigger tile (7,3), the frame would otherwise offer
+        only warp/walk/sign tiles.  The ROM-proven ``claimable_collect_npcs`` set authorizes an
+        in-place zero-step claim (press A on the pedestal); the ``field.obstacle_cleared``
+        postcondition then verifies the hide flag flipped (the item was taken).  Only a proven
+        claimable source on the player's own tile is ever surfaced, never a generic hidden NPC.
+        """
+        p = state.player
+        if (
+            p is None
+            or resolved is None
+            or resolved.objective.kind != "collect"
+            or not claimable_collect_npcs
+        ):
+            return []
+        here = (p.avatar_x, p.avatar_y)
+        out: list[Option] = []
+        for source in collect_sources:
+            if source.kind != "npc" or source.status != "locked":
+                continue
+            if source.spawned_by is not None or (source.x, source.y) != here:
+                continue
+            local_id = source.object_id
+            if local_id not in claimable_collect_npcs:
+                continue
+            serves = (
+                resolved.target.item is None or resolved.target.item == source.item_id
+            )
+            facts: dict[str, Any] = {
+                "target": {
+                    "kind": "item",
+                    "map": [state.identity.group, state.identity.number],
+                    "local_id": local_id,
+                    "x": source.x,
+                    "y": source.y,
+                },
+                "claimable_collect_npcs": sorted(claimable_collect_npcs),
+                "serves_goal": serves,
+                "item_id": source.item_id,
+            }
+            if serves:
+                facts["satisfies_objective"] = True
+            if isinstance(source.flag_id, int) and source.flag_id > 0:
+                facts["hide_flag"] = source.flag_id  # so field.obstacle_cleared verifies the claim
+            out.append(
+                Option(
+                    id=f"claim:{local_id}",
+                    label="Claim the hidden collect item (press A in place)",
+                    description=(
+                        "Collect the hidden gem on this pedestal by pressing A while "
+                        "standing on it. The ROM gift source is proven claimable here; "
+                        "the objective verifies the item was taken."
+                    ),
+                    legality=Legality.LEGAL,
+                    facts=facts,
+                    executor_ref=CLAIM_COLLECT,
+                    executor_args={"x": source.x, "y": source.y, "local_id": local_id},
+                    postcondition_ref="field.obstacle_cleared",
+                    risk=Risk.NORMAL,
+                    verb="CLAIM",
+                )
+            )
+        return out
 
     @staticmethod
     def _objective_tiles(
