@@ -2249,12 +2249,22 @@ class FieldBuilder:
             or not claimable_collect_npcs
         ):
             return []
-        here = (p.avatar_x, p.avatar_y)
+        player_map = (state.identity.group, state.identity.number)
         out: list[Option] = []
         for source in collect_sources:
             if source.kind != "npc" or source.status != "locked":
                 continue
-            if source.spawned_by is not None or (source.x, source.y) != here:
+            if source.spawned_by is not None:
+                continue
+            # The hidden gem-giver's ROM position can differ from the reachable pedestal
+            # tile the sealed-floor walk-fallback parks the player on (live Mt Ember Ruby
+            # Path B5F: the object 1 gem tile is recorded at (7,7), but the reachable
+            # trigger stand where the player presses A is (7,3)).  The claim is a zero-step
+            # in-place A-press executed at the player's own stand tile, so only require the
+            # player to be ON the source's map and stationary -- never an exact coordinate
+            # match against a hidden object we are not required to stand on.  The claimable
+            # proof set still refuses every non-claimable locked NPC.
+            if source.map_key != player_map or p.moving or p.forced:
                 continue
             local_id = source.object_id
             if local_id not in claimable_collect_npcs:
