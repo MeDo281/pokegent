@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import inspect
 import json
 import secrets
 import threading
@@ -149,6 +150,23 @@ def _origin_for_request(request: Request, stream_port: int | None) -> str | None
     return f"http://{host}:{stream_port}"
 
 
+def _viewer_fastapi_kwargs() -> dict[str, Any]:
+    """Extra args for the viewer ``FastAPI`` apps that never run native telemetry.
+
+    FastAPI >= 0.165 enables native OpenTelemetry telemetry (tracing/metrics/logs)
+    on every app by default. The viewer has no OpenTelemetry sink, and FastAPI's
+    ``_logs.get_logger("fastapi", <version>, <provider>, ...)`` positional call
+    crashes with opentelemetry-api == 1.46.0 (those arguments are keyword-only
+    there), turning every :19770 path into HTTP 500. Disable it. The ``telemetry``
+    kwarg only exists on the FastAPI versions that ship the native telemetry, so
+    feature-detect it to stay safe across the ``fastapi>=0.104`` floor.
+    """
+    kwargs: dict[str, Any] = {}
+    if "telemetry" in inspect.signature(FastAPI.__init__).parameters:
+        kwargs["telemetry"] = {"tracing": False, "metrics": False, "logs": False}
+    return kwargs
+
+
 def create_app(
     state: ViewerState,
     config_or_hub: AddonConfig | Any,
@@ -163,7 +181,13 @@ def create_app(
     # ``hub`` used to be the second argument; accept it for one release while the listener itself
     # remains dashboard-only. The old hub/audio values are deliberately ignored.
     config = maybe_config if maybe_config is not None else config_or_hub
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, title="pokegent viewer")
+    app = FastAPI(
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        title="pokegent viewer",
+        **_viewer_fastapi_kwargs(),
+    )
     app.add_middleware(ReadOnlyMiddleware)
     static_dir = config.static_dir() if config.static is not None else default_static_dir()
 

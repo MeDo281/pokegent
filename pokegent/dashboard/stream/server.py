@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse, Response
 
 from addons.config import AddonConfig
 from pokegent.dashboard.security import loopback_host_allowed
+from pokegent.dashboard.server import _viewer_fastapi_kwargs
 from pokegent.dashboard.stream.frames import MAX_SCALE, FrameHub
 
 from .audio import AudioHub
@@ -126,7 +127,8 @@ def create_app(
     middleware: bool = True,
     paired_origins: Iterable[str] = (),
 ) -> FastAPI:
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, title="pokegent stream")
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, title="pokegent stream",
+                  **_viewer_fastapi_kwargs())
     if middleware:
         app.add_middleware(ReadOnlyMiddleware)
     clients = {"n": 0}
