@@ -3116,27 +3116,52 @@ class FieldMacros:
         x, y = ctx.args["x"], ctx.args["y"]
         return self._run(ctx, lambda st, nav: T.tile_target(st, x, y), at_tile=(x, y))
 
+    @staticmethod
+    def _claim_collect_approaches(
+        nav, x: int, y: int
+    ) -> tuple[T.Approach, ...]:
+        """Walking stands from which a hide-flag-hidden collect source at (x, y) is claimed.
+
+        Live Mt Ember Ruby Path B5F (2026-12-04): the claimable gem-giver's recorded ROM tile
+        is (7,7), but the sealed-floor walk-fallback parks the player at a DIFFERENT stand tile
+        (7,3)/(8,11). A zero-step in-place A-press at the host tile therefore misses the gem
+        trigger and the claim times out (E_WAIT_TIMEOUT_FRAMES, no dialog -- round-3 regression
+        on top of #538). So the claim must REPOSITION before the A: enumerate the standing tiles
+        around the source's true tile -- the same ``nav.interaction_approaches`` construction
+        ``object_targets`` uses for any talk -- and let the walk planner drive the player to the
+        nearest reachable one. The source tile itself is appended in case the trigger fires by
+        standing on it.
+        """
+        approaches = [
+            T.Approach(stand, face)
+            for stand, face in nav.interaction_approaches((x, y))
+        ]
+        src = (x, y)
+        if src not in {a.stand for a in approaches}:
+            approaches.append(T.Approach(src, None))
+        return tuple(approaches)
+
     def claim_collect(self, ctx: StepContext):
-        """In-place claim of a hide-flag-hidden collect source the player is already on.
+        """Claim of a hide-flag-hidden collect source by repositioning to its true trigger tile.
 
         The B5F Ruby gem-giver is a set-hidden object (absent from the live object list,
         status=locked, spawned_by None): there is no NPC to walk-to-and-talk-at.  The builder
-        only emits this option once the player IS on the gem trigger tile, so the target is a
-        zero-step in-place talk -- press A on the pedestal, the script grants the item, and the
-        ``field.obstacle_cleared`` postcondition verifies the hide flag flipped.
+        proves it claimable on the player's current map; just being on the map is NOT enough to
+        claim it in place -- the source's recorded tile (7,7) differs from the reachable stand
+        (7,3)/(8,11), so a zero-step A-press opens no dialog.  We therefore walk to an
+        interaction stand facing the source tile (or step onto it) before the single A on the
+        trigger tile; ``field.obstacle_cleared`` then verifies the hide flag flipped.
         """
         x, y = ctx.args["x"], ctx.args["y"]
         local_id = int(ctx.args["local_id"])
 
-        def resolve(state, nav):
-            p = state.player
-            stand = (p.avatar_x, p.avatar_y) if p is not None else (x, y)
+        def resolve(_state, nav):
             return T.Target(
                 ctx.option.id,
                 "item",
                 "talk",
                 "Claim the collect item in place",
-                (T.Approach(stand, None),),
+                self._claim_collect_approaches(nav, x, y),
                 at=(x, y),
                 info={"local_id": local_id},
             )

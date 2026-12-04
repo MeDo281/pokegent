@@ -117,6 +117,30 @@ def test_claim_option_only_emits_on_source_map():
     assert not any(o.id.startswith("claim:") for o in draft.options)
 
 
+def test_claim_executor_repositions_to_source_tile_before_a_press():
+    """Round-3 regression (live-0559): field.claim_collect must NOT zero-step A-press at the
+    player's stand tile (7,3)/(8,11) -- that opens no gem dialog (E_WAIT_TIMEOUT_FRAMES).  Its
+    approaches must instead be anchored on the source's TRUE trigger tile (7,7) so the walk
+    planner repositions before the single A: a stand adjacent to (7,7) and the source tile
+    itself, never the player's host tile."""
+    import pokegent.actions.field.macros as M
+    import pokegent.actions.field.nav as N
+
+    assert TILE != ROM_XY  # the premise: player is NOT on the source tile
+    state = _state_at(TILE)  # player at (7,3), gem hidden at (7,7)
+    nav = N.Navigator(state)
+    approaches = M.FieldMacros._claim_collect_approaches(nav, *ROM_XY)
+    stands = {a.stand for a in approaches}
+    # repositioning: at least one stand must be ADJACENT to the trigger tile (7,7)...
+    assert any(
+        abs(sx - ROM_XY[0]) + abs(sy - ROM_XY[1]) == 1 for (sx, sy) in stands
+    )
+    # ...and the source tile itself is included (stand-on-trigger case).
+    assert ROM_XY in stands
+    # never anchored on the player's arbitrary host tile.
+    assert TILE not in stands
+
+
 def test_no_claim_without_rom_proof_for_hidden_source():
     """Without the ROM collect-source proof the hidden source is never surfaced as a claim,
     preserving the generic hidden-flag refusal for non-claimable objects."""
