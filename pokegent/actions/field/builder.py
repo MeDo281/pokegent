@@ -625,7 +625,7 @@ class FieldBuilder:
         # trapped).  Recover the ordinary adjacent walk tiles toward the sealed target.
         if (
             resolved is not None
-            and resolved.objective.kind != "hold"
+            and resolved.objective.kind in {"collect", "talk"}
             and tiles
             and not any(
                 T.plan_target(nav, search, T.tile_target(state, x, y)) is not None
