@@ -185,3 +185,36 @@ def test_bike_policy_counts_only_real_movement_as_an_alternative():
     assert not bike.moves_player(bike_off)
     assert bike.moves_player(tile) and bike.moves_player(warp) and bike.moves_player(surf)
     assert not any(bike.moves_player(option) for option in _non_movement_options())
+
+
+def test_mounted_objective_map_with_only_fly_still_gets_dismount():
+    """Mounted on the objective's own map, with Fly chooseable but no ground walk/warp/surf.
+
+    ``field.use_fly`` relocates to another map, not on the objective map in front of a
+    nav-blocked avatar. The dismount fallback must not treat it as a way to move, else a
+    mounted player on the objective map frame-spins with no bike_off (roadmap #523).
+    """
+    state = _mounted_state(blocked=True)
+    snap = _mounted_snapshot(state)
+    composed = (
+        _option("fly:cerulean", executor="field.use_fly"),
+        *_non_movement_options(),
+    )
+    result = bike.ensure_dismount_fallback(composed, snap, state)
+    chooseable = {option.id for option in result if option.chooseable}
+
+    assert "bike_off" in chooseable
+
+
+def test_mounted_objective_map_with_dig_alone_still_gets_dismount():
+    """Same guarantee for field.use_dig_teleport, which also leaves the current map."""
+    state = _mounted_state(blocked=True)
+    snap = _mounted_snapshot(state)
+    composed = (
+        _option("dig:escaperope", executor="field.use_dig_teleport"),
+        *_non_movement_options(),
+    )
+    result = bike.ensure_dismount_fallback(composed, snap, state)
+    chooseable = {option.id for option in result if option.chooseable}
+
+    assert "bike_off" in chooseable
