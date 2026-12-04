@@ -104,3 +104,43 @@ def test_post_give_message_without_proven_transfer_stays_busy() -> None:
     snap.party[1].held_item = 0
     scene = StartPartyDetector().detect(snap)
     assert scene is not None and scene.busy and scene.evidence["phase"] == "load_party"
+
+
+def _move_tutor_residue(*task_names: str, action_name: str = "move_tutor") -> SimpleNamespace:
+    """Live #518 post-grant frame: the move tutor (action 12) left the party list idle."""
+    snap = _party_snapshot(*task_names)
+    snap.ui.menu.party.action_name = action_name
+    snap.ui.menu.party.item_id = None
+    return snap
+
+
+def test_move_tutor_residue_is_close_only_not_busy() -> None:
+    """#518: after a tutor grants a move the idle party list must not busy-loop forever."""
+    scene = StartPartyDetector().detect(_move_tutor_residue())
+    assert scene is not None and scene.scene_id == R.PARTY_LIST
+    assert not scene.busy
+    assert scene.evidence["phase"] == "close_only"
+    frame = _frame(_move_tutor_residue())
+    assert {opt.id for opt in frame.options} == {"party:cancel"}
+
+
+def test_move_tutor_residue_with_leftover_task_is_close_only() -> None:
+    """A residual recovery task behind the tutor action must not force a live choose above B."""
+    scene = StartPartyDetector().detect(_move_tutor_residue("Task_MoveTutorRecovery"))
+    assert scene is not None and not scene.busy and scene.evidence["phase"] == "close_only"
+
+
+def test_move_tutor_residue_during_fade_stays_busy() -> None:
+    # A snapshot with fade has not settled; it must stay busy until the fade completes.
+    snap = _move_tutor_residue()
+    snap.ui.field.fade_active = True
+    assert StartPartyDetector().detect(snap).busy
+
+
+def test_item_transfer_list_never_reads_idle_close_only() -> None:
+    """An unproven item transfer (give context) must still stay busy, never B-cancel (#274)."""
+    snap = _party_snapshot("Task_PrintAndWaitForText")
+    snap.ui.menu.party.action_name = "use_item"
+    snap.ui.menu.party.item_id = 182
+    scene = StartPartyDetector().detect(snap)
+    assert scene is not None and scene.busy and scene.evidence["phase"] == "load_party"
