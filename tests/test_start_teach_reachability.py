@@ -201,3 +201,80 @@ def test_absent_inventory_and_catalog_keep_start_controls(monkeypatch):
         scene=registries.detectors.detect(_snapshot()),
     ))
     assert not any(o.chooseable for o in draft.options)
+
+
+# -- issue 482: START teach-option review gaps ------------------------------------------------
+
+
+def _start_frame(registries, snapshot, **kwargs):
+    scene = registries.detectors.detect(snapshot)
+    assert scene.scene_id == "menu.start"
+    return registries.builders.build(BuildContext(snapshot=snapshot, scene=scene, **kwargs), "d482")
+
+
+def test_start_fingerprint_depends_on_bag_contents(monkeypatch):
+    """Two START frames that differ only in bag contents must not share a fingerprint.
+
+    PR 481 made the START menu offer teach options that are derived from the bag
+    (which TM/HM items are present). The START fingerprint must therefore include the
+    bag state, or a bag that teaches move X and one that does not collide on one
+    fingerprint and the train-of-train loop cannot tell the two states apart.
+    """
+    registries = _registries(monkeypatch)
+    teaches = _start_frame(registries, _snapshot(quantity=1))
+    bare = _start_frame(registries, _snapshot(quantity=0))
+    assert teaches.state_fingerprint != bare.state_fingerprint
+
+
+def test_start_teach_option_advancing_objective_is_marked(monkeypatch):
+    """A START teach option that advances the active objective carries ``serves_goal``.
+
+    field/builder.py marks teach options that teach an unmet ``party_knows_move`` probe
+    with ``serves_goal`` so ranking/hints prefer them. The START teach surface must too.
+    """
+    from pokegent.goals.models import Objective, PartyKnowsMove
+
+    registries = _registries(monkeypatch)
+    objective = Objective(
+        objective_id="teach",
+        revision=1,
+        kind="train",
+        success_probes=(PartyKnowsMove(move_id=249),),
+    )
+    registries.builders.for_scene("menu.start").objectives = lambda _goal: objective
+    frame = _start_frame(registries, _snapshot(quantity=1), goal_id="teach",
+                         objective="teach 249", objective_kind="train")
+    offer = next(option for option in frame.options if option.id == "teach:344")
+    assert offer.facts.get("serves_goal") is True
+
+
+def test_start_filters_non_chooseable_teach_options(monkeypatch):
+    """A non-chooseable (illegal) teach option is not offered from START.
+
+    Every other entry in the START frame is filtered on legality so a non-chooseable
+    entry is never offered; the teach options must follow the same rule at the builder,
+    not leave it to the late DecisionFrame diagnostics split.
+    """
+    from pokegent.options.models import Legality, Option, Risk
+
+    registries = _registries(monkeypatch)
+
+    class _StickyItemOptions:
+        def build(self, snapshot, *, context="field", **kwargs):
+            return [
+                Option(
+                    id="teach:1",
+                    label="Teach a move",
+                    description="cannot be used here",
+                    legality=Legality.UNAVAILABLE,
+                    facts={"effect_classes": ["teach_move"], "move_id": 249},
+                    risk=Risk.LOW,
+                )
+            ]
+
+    builder = registries.builders.for_scene("menu.start")
+    builder.item_options = _StickyItemOptions()
+    snapshot = _snapshot(quantity=1)
+    scene = registries.detectors.detect(snapshot)
+    draft = builder.build(BuildContext(snapshot=snapshot, scene=scene))
+    assert "teach:1" not in {option.id for option in draft.options}
