@@ -1049,6 +1049,14 @@ profiles:
         address: 0x080EBAB8
         source: "discovered: pret pokefirered 037335f4 src/player_pc.c:287-316 handles the three-row withdraw/deposit/cancel item-storage submenu"
         verified_by: ["pret origin/symbols pokefirered.sym; live ROM acceptance traverses Player PC item storage"]
+      ItemPc_MainCB:
+        address: 0x0810D470
+        source: "pret origin/symbols pokefirered.sym (FireRed USA Rev 0): ItemPc_MainCB, the item_pc.c main callback that owns the Player's PC item-storage list screen; installed while the withdraw/deposit list menu is up"
+        verified_by: ["pret origin/symbols pokefirered.sym (public FireRed USA Rev 0 symbol map): 0810d470 ItemPc_MainCB"]
+      Task_ItemPcMain:
+        address: 0x0810DEA0
+        source: "pret origin/symbols pokefirered.sym (FireRed USA Rev 0): Task_ItemPcMain, the item_pc.c input task that drives the item-storage list menu"
+        verified_by: ["pret origin/symbols pokefirered.sym (public FireRed USA Rev 0 symbol map): 0810dea0 Task_ItemPcMain"]
       sMenuActions_TopMenu:
         address: 0x084021E8
         size: 0x18

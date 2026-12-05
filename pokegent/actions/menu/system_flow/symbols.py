@@ -126,6 +126,8 @@ PC_STORAGE_SELECTED_MON_TASK = "Task_OnSelectedMon"
 PC_MENU_TASK = "Task_PCMainMenu"
 PLAYER_PC_MENU_TASK = "Task_TopMenuHandleInput"
 PLAYER_PC_ITEM_MENU_TASK = "Task_TopMenu_ItemStorageSubmenu_HandleInput"
+ITEM_PC_CALLBACK = "ItemPc_MainCB"  # player_pc.c: owns the Player's PC item-storage list
+ITEM_PC_TASK = "Task_ItemPcMain"  # player_pc.c: input task of the item-storage list
 
 #: every name the family needs; ``missing_symbols`` reports what the profile lacks
 REQUIRED_SYMBOLS: tuple[str, ...] = tuple(
@@ -160,6 +162,8 @@ REQUIRED_SYMBOLS: tuple[str, ...] = tuple(
             PC_MENU_TASK,
             PLAYER_PC_MENU_TASK,
             PLAYER_PC_ITEM_MENU_TASK,
+            ITEM_PC_CALLBACK,
+            ITEM_PC_TASK,
         )
     )
 )
