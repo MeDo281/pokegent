@@ -599,11 +599,13 @@ def water_training_targets(state: MapState, nav: N.Navigator) -> list[Target]:
                 reachable.add((x, y))
     if len(reachable) < 2:
         return []
-    # The farthest reachable pair (deterministic tie-break by coordinates) is the run pole.
+    # The farthest reachable pair is the run pole.  Iterate a coordinate-sorted copy so an
+    # equidistant tie resolves to the printable (lexicographically first) pair instead of a
+    # hash-order artifact of the ``reachable`` set (PR#542 serves a *deterministic* run).
     first = last = None
     span = -1
-    for a in reachable:
-        for b in reachable:
+    for a in sorted(reachable):
+        for b in sorted(reachable):
             dist = abs(a[0] - b[0]) + abs(a[1] - b[1])
             if dist > span:
                 span, first, last = dist, a, b
