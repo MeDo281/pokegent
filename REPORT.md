@@ -1,107 +1,87 @@
-# WARP_PINGPONG — door-in/out warp offered as an equal "advance" move
+# REPORT — NAV_GAP: surf-gated interior grass silently dropped from `train` targets
 
-Branch: `hotfix/warp-pingpong` (from `origin/main`)
-Date: 2026-12-05
+- **Incident:** `20261204T225845.524565Z-NAV_GAP` (run `live-0568`, live objective
+  `train_abra_55_then_e4` rev 2493)
+- **Branch:** `hotfix/oneisland-surf-grass-reach` (from latest `origin/main`)
+- **Base:** includes `#542` (water-training reach) and the `#544` door-in/out warp refusal fix
+  (merged `origin/hotfix/warp-pingpong`); neither is regressed.
+- **Status:** NOT pushed, NOT merged, NOT deployed. Ready for pg-lead review.
 
-## Symptom
-Recurring 12/02–12/04 on One Island: with an ACTIVE standing/same-map train objective
-(e.g. `train_mt_ember_exterior`), the field planner kept offering the door warp back OUT
-and the return warp back IN as competing choices — e.g. 4 of the last 12 choices were
-`['warp:32:0:0', 'warp:3:12:0']` (in-and-out, no objective progress). Because the objective's
-success probe needs a level/map-progress gain, stepping through the door churned instead of
-committing to the run.
+## Root cause
 
-## Root cause (code bug — real, not agent-policy)
-In `pokegent/navigation/serving.py::serves_goal` the `train` branch handled a **nameless
-standing** train objective incorrectly. `_goal_map` returns `None` for a standing goal that
-names no map (only a level/species probe). The train branch was:
+`grass_targets()` (pokegent/actions/field/targets.py) only surfaced a tall-grass patch when its
+tiles were reached by the **on-foot land search** (`nav.search()`). Kindle Road's interior
+tall-grass (map `3:45`) sits on the far side of Surf water: on-foot reachability from land
+measures empty, so `grass_targets()` silently dropped the whole patch. With a `train` objective
+targeting that grass, the field planner then offered only `edge:W`, `surf` and
+`warp:3:45 needs_surf` — **no grass / walk reach onto the interior grass** — so the agent
+churned on `edge:W`/`surf` instead of committing to the grind.
 
-```python
-if kind == "grass" and (goal_map is None or here == goal_map):
-    return True
-if dest is not None:
-    if dest == goal_map:
-        return True
-    if graph is not None and here is not None:
-        return graph.leads_toward(here, dest, goal_map)   # goal_map is None here
-return False
-```
-
-For a door / warp / edge target (`dest` set) under a nameless standing train objective,
-`leads_toward(here, dest, None)` resolves the distance-to-goal for a `None` target, which
-yields **`None`** — neither serve nor refuse. The builder treats a `None` serve as "no
-`serves_goal` fact", so ranking offered that door transit as a plain state-changing 2-tier
-move, co-equal with the serving on-map run. The decider picked the door in/out instead of
-committing to the serving run, and ping-ponged.
-
-The authoritative doctrine was already correct — a standing/same-map train objective is
-served **only by the committed on-map training run**; a **different-map** door transit must
-**refuse** — but the implementation leaked it: the same-map case refused (because
-`leads_toward` against a real goal map returns False for the deader door), while the nameless
-case returned `None`. The fix closes that asymmetry.
-
-## Fix (ponytail)
-`pokegent/navigation/serving.py` — guard `leads_toward` behind `goal_map is not None`:
-
-```python
-if goal_map is not None and graph is not None and here is not None:
-    return graph.leads_toward(here, dest, goal_map)
-return False
-```
-
-A door-in/out transit on a nameless standing grind now REFUSES (`False`) instead of being
-left unjudged. The grass branch (same-map or nameless = serves the run, from PR#542/#543)
-is untouched, so the water-training reach and the different-map "reach" path (a door that
-genuinely leads toward a named foreign target still serves `True`) are preserved. No legality
-check is loosened.
+This is analogous to the water-training gap fixed in `#542`: a legitimately reachable training
+zone was invisible to the planner. The engine already *does* prove Surf reachability elsewhere
+(the `needs_surf` relaxation), so this was a coverage bug in which targets get *enumerated*,
+not a navigation-definition bug.
 
 ## RED → GREEN proof
-New offline test `tests/test_train_standing_warp_refusal.py` (no ROM, synthetic 2-map grid:
-building `(3,25)` ↔ town `(3,7)`).
 
-**RED (before the fix)** — 3 failures:
-```
-test_nameless_standing_train_refuses_door_warps[door OUT to the town]         FAILED (None is False)
-test_nameless_standing_train_refuses_door_warps[return warp back IN...]      FAILED (None is False)
-test_foreign_map_train_door_out_toward_goal_still_serves                     FAILED (False is True)
-```
-(The foreign-map case failed only due to a wrong warp direction in my first fixture draft; it
-was corrected to the true toward-goal door and guards the reach path, not the bug.)
+New offline regression file `tests/test_grass_surf_gated_reach.py` (synthetic 5×5 grid, no ROM,
+pattern of `test_water_training_targets.py` / `test_field_targets_hidden_flags.py`):
 
-**GREEN (after the fix)** — all 5 pass:
-```
-tests/test_train_standing_warp_refusal.py ........                        5 passed in 0.52s
-```
-The added `is False` on door OUT / return IN is the churn reproducer.
+- **RED** (before fix): `test_surf_gated_grass_surfaces_for_surf_capable_player` fails — with a
+  Surf-capable land player, `grass_targets()` emits nothing even though the surf-augmented search
+  reaches the interior grass `(3,1),(3,2)`.
+- **GREEN** (after fix): same test passes; grass patch `(3,1),(3,2),(4,1),(4,2)` surfaces.
+- Guard rails (all pass): surf-gated grass still dropped when the player is **not** Surf-capable
+  or when no flag is passed; on-foot grass still surfaces regardless; genuinely walled-off grass
+  (no water path) is **not** invented even when Surf-capable; the reachability probe is verified
+  non-vacuous; the surfaced option's facts serve a standing (nameless) `train` objective.
 
-## Regression sweep
-```
-$ .venv/bin/python -m pytest tests/ -k "nav or serving or target or field or water or train" -q
-731 passed, 2 skipped, 4359 deselected in 21.86s
+## Change (smallest root-cause, ponytail)
 
-$ .venv/bin/python -m pytest tests/test_serving.py tests/test_train_serving_hardening.py \
-    tests/test_water_training_targets.py tests/test_navigation_serving.py \
-    tests/test_train_standing_warp_refusal.py -q
-30 passed in 0.69s
-```
-(The second list is the key PR#542/#543 reach + serving + my new file.)
+`pokegent/actions/field/targets.py` — `grass_targets()` gained a keyword-only `surf_capable`
+flag. When a ≥2-tile patch is not on-foot-reachable but the player is Surf-capable, reachability
+is re-probed with the water relaxation (`Constraints(water=True)` — Surf alone unlocks the moat;
+live blockers stay in, so a path past a second unrelated relaxation is never invented). Reachable
+patches surface as before.
 
-## Ruff
-```
-$ .venv/bin/ruff check pokegent/navigation/serving.py tests/test_train_standing_warp_refusal.py
-All checks passed!
-$ .venv/bin/ruff format --check pokegent/navigation/serving.py tests/test_train_standing_warp_refusal.py
-2 files already formatted
-```
+- `enumerate_targets()` forwards `surf_capable` (default `False` — no behaviour change for
+  existing callers).
+- `pokegent/actions/field/builder.py` passes `surf_capability(snap).available` at the training
+  target enumeration.
+
+**Legality is not loosened:** the surfaced surf-fenced patch still flows through `_option`'s
+strict plan → `needs_surf` relaxation path, so it remains a real `needs_surf` diagnostic (an
+UNAVAILABLE option, not a fabricated executable walk) until the player actually crosses the
+moat. No legality checks were touched.
 
 ## Files changed
-- `pokegent/navigation/serving.py` — one-line guard + explanatory comment.
-- `tests/test_train_standing_warp_refusal.py` — new offline regression test (5 cases).
 
-## Notes / constraints respected
-- Did **not** touch the authoritative serving rule (same-map/nameless = serves the run,
-  different-map = refuse).
-- Did **not** regress water-training reach (PR#542/#543 tests pass).
-- ROM-gated `tests/incidents/` not run (no `FIRERED_ROM_PATH`); relied on synthetic offline
-  tests per the task.
-- No push / merge / deploy / restart.
+- `pokegent/actions/field/targets.py` — `grass_targets()` surf-reachability, `enumerate_targets()` flag
+- `pokegent/actions/field/builder.py` — pass `surf_capable` from `surf_capability(snap).available`
+- `tests/test_grass_surf_gated_reach.py` — new regression (7 tests) [new]
+- `REPORT.md` — this file
+
+(`REPORT.md`'s previous content was the merged `#544` door-warp report; the serving.py guard and
+`test_train_standing_warp_refusal.py` from that base come in untouched via the merge.)
+
+## CI results
+
+| Check | Result |
+|---|---|
+| `ruff check pokegent/ tests/` | All checks passed |
+| `compileall pokegent addons tools tests` | exit 0 |
+| `tests/games/gen3/test_imports.py` | "All pokegent and addons modules imported" |
+| focused sweep (nav/target/serving/field/grass/cave/water/train) | **85 passed** |
+| full suite | **5009 passed, 90 skipped, 5 subtests passed** |
+
+> Note on a bare `ruff check .`: this checkout reports errors, but only in **pre-existing,
+> untracked** `cache/scratch/*.py` debug repro scripts left by an earlier child in this working
+> copy. Those files are not committed and are absent from a fresh checkout, so the real PR's CI
+> is unaffected — every committed source/test file is ruff-clean.
+
+## In scope / not done
+
+- Not pushed, not merged, not deployed; pg-lead reviews and merges.
+- No live build/restart performed. The engine cannot cross the moat in one plan (it must walk to
+  a shore, surf, then dismount onto the grass); this surfaces the goal and a `needs_surf`
+  diagnostic so the decider can commit, rather than fabricating a single-step executable walk.
