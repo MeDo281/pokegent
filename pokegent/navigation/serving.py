@@ -150,8 +150,15 @@ def serves_goal(
         if healed is not None or goal_map is None or here == goal_map:
             return healed
     if obj.kind == "train":
-        if here == goal_map:
-            return kind == "grass"
+        # A committed training run on the CURRENT map -- tall grass, a cave floor, or open
+        # water surf (``surface == "water"``) -- is the act of training.  It serves both a
+        # same-map train objective AND a standing train goal that names no map (e.g. only a
+        # level probe), where ``goal_map`` is None: without this, NO option marks ``serves_goal``
+        # on a standing grind goal and the decider hops single ``tile:`` moves instead of
+        # committing to a run (RUN_CHURN).  A train objective that names a DIFFERENT map still
+        # refuses foreign-map runs because ``goal_map`` is set and ``here != goal_map``.
+        if kind == "grass" and (goal_map is None or here == goal_map):
+            return True
         if dest is not None:
             if dest == goal_map:
                 return True
