@@ -344,13 +344,25 @@ class HybridDecider:
         stuck = self._stuck
         self._stuck = False
         threshold = self._thresholds.get(frame.scene_id, self._thresholds["default"])
+        low_confidence = veto_result is None and (confidence is None or confidence <= threshold)
+        if (
+            low_confidence
+            and confidence is not None
+            and self._frame_affirmed_forward_claim(frame, system_claim)
+        ):
+            # The frame's own route facts (on_route + serves_goal, the same facts the
+            # deterministic pre-provider admission trusts) already name this legal warp/edge
+            # as the forward step. A low (but present) model confidence is not evidence
+            # against that deterministic fact, so the fast layer takes it instead of handing
+            # the frame to the slow agent (the low-latency loop's 4.6s low_confidence fallback).
+            low_confidence = False
         escalate = (
             system_claim is None
             or circuit_open
             or stuck
             or irreversible
             or veto_reason is not None
-            or (veto_result is None and (confidence is None or confidence <= threshold))
+            or low_confidence
         )
         if not escalate and self.override_window_s <= 0:
             # The safe veto replacement is the final route-owned choice; the real System One
@@ -652,6 +664,52 @@ class HybridDecider:
             # substitution for System One's off-route claim.
             return None, ROUTE_STEP_RISK_ESCALATION
         return _route_step_choice(result, step), None
+
+    @staticmethod
+    def _frame_affirmed_forward_claim(
+        frame: DecisionFrame, claim: ChoiceResult | None
+    ) -> bool:
+        """Whether the System One claim is a legal warp/edge the frame itself names forward.
+
+        ``True`` only when the claimed option is a consistently-shaped warp/edge that the
+        frame's own route facts mark ``on_route`` and ``serves_goal`` (exactly the facts the
+        deterministic pre-provider admission trusts), is reversible and not high risk, and is
+        the *only* forward-serving movement target in the frame. A frame that offers two
+        serving warps is genuinely ambiguous, so low confidence still escalates there. This
+        only ever *accepts* an already-legal claim; it never relabels legality or makes a
+        decision the deterministic path would refuse on ambiguity.
+        """
+        if claim is None:
+            return False
+        chosen = next(
+            (o for o in frame.chooseable() if o.id == claim.option_id), None
+        )
+        if chosen is None or not _warp_or_edge(chosen):
+            return False
+        if (
+            chosen.legality is not Legality.LEGAL
+            or chosen.risk is Risk.HIGH
+            or _irreversible(chosen)
+        ):
+            return False
+        facts = chosen.facts
+        if facts.get("on_route") is not True or facts.get("serves_goal") is not True:
+            return False
+        # A second forward-serving movement target makes the choice ambiguous; the frame no
+        # longer names a single obvious step, so low confidence must still fall back.
+        for other in frame.chooseable():
+            if other.id == chosen.id:
+                continue
+            other_facts = other.facts
+            if (
+                _warp_or_edge(other)
+                and (
+                    other_facts.get("on_route") is True
+                    or other_facts.get("serves_goal") is True
+                )
+            ):
+                return False
+        return True
 
     @staticmethod
     def _irreversible_choice(frame: DecisionFrame, result: ChoiceResult | None) -> bool:
