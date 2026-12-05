@@ -142,6 +142,7 @@ def _fingerprint(scene: str, model: MenuModel, snapshot: StateSnapshot) -> str:
         # PR 481 offers START teach options derived from the bag (which TM/HM items are
         # present). Include the decision-relevant bag state so two bag states that yield a
         # different teach surface never collide on one fingerprint (issue 482).
+        # getattr: unit-test snapshots (SimpleNamespace) may omit bag entirely.
         bag=tuple(
             (
                 pocket.pocket,
@@ -151,7 +152,7 @@ def _fingerprint(scene: str, model: MenuModel, snapshot: StateSnapshot) -> str:
                     if item.quantity > 0 and item.item_id > 0
                 ),
             )
-            for pocket in snapshot.bag
+            for pocket in (getattr(snapshot, "bag", None) or ())
         ),
         party_action=getattr(party_menu, "action_name", None),
         party_item=getattr(party_menu, "item_id", None),
