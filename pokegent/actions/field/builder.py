@@ -661,6 +661,7 @@ class FieldBuilder:
                 objective is not None and objective.kind != "talk"
             ),
             claimable_collect_npcs=claimable_collect_npcs,
+            surf_capable=surf_capability(snap).available,
             training=(
                 objective is not None
                 and (

@@ -488,11 +488,30 @@ def grass_patches(state: MapState) -> list[tuple[tuple[int, int], ...]]:
     return patches
 
 
-def grass_targets(state: MapState, nav: N.Navigator) -> list[Target]:
+def grass_targets(
+    state: MapState, nav: N.Navigator, *, surf_capable: bool = False
+) -> list[Target]:
+    """One committed run per reachable tall-grass patch.
+
+    A patch is surfaced when its tiles are reached on foot **or** -- for a Surf-capable player
+    -- reachable once Surf unlocks a separating water moat.  Without this, an interior patch
+    fenced by surf water (public incident 20261204T225845.524565Z-NAV_GAP, Kindle Road on One
+    Island) is silently dropped and a ``train`` objective over it gets NO walk/grass reach at
+    all, so the player churns on edge/surf/warp instead of committing to the grind.  Legality
+    is not loosened here: the emitted target still goes through ``_option``'s strict plan /
+    needs_surf relaxation path, so a surf-fenced patch stays a real ``needs_surf`` diagnostic
+    (not a fabricated executable walk) until the player actually crosses.
+    """
     out: list[Target] = []
     search = nav.search()
+    surf_search = None
     for patch in grass_patches(state):
-        if len(patch) < 2 or not any(search.best_at(*xy) is not None for xy in patch):
+        on_foot = any(search.best_at(*xy) is not None for xy in patch)
+        if not on_foot and len(patch) >= 2 and surf_capable:
+            if surf_search is None:
+                surf_search = _surf_reachable_search(nav)
+            on_foot = any(surf_search.best_at(*xy) is not None for xy in patch)
+        if len(patch) < 2 or not on_foot:
             continue
         first, last = patch[0], patch[-1]
         out.append(
@@ -507,6 +526,13 @@ def grass_targets(state: MapState, nav: N.Navigator) -> list[Target]:
             )
         )
     return out
+
+
+def _surf_reachable_search(nav: N.Navigator) -> N.Search:
+    """The map's reachability when Surf alone is unlocked (a separating water moat becomes
+    crossable); live blockers (statics, wanderers, rocks) stay in, so it never invents a path
+    through something only a second, unrelated relaxation would remove."""
+    return N.Navigator(nav.state, N.Constraints(water=True)).search()
 
 
 def cave_training_targets(state: MapState, nav: N.Navigator) -> list[Target]:
@@ -707,11 +733,12 @@ def enumerate_targets(
     required_npc: int | None = None,
     exempt_required_npc_hidden: bool = False,
     claimable_collect_npcs: frozenset[int] = frozenset(),
+    surf_capable: bool = False,
 ) -> list[Target]:
     targets = [warp_target(state, nav, w) for w in state.warps]
     targets += edge_targets(state)
     targets += obstacle_targets(state, nav)
-    targets += grass_targets(state, nav)
+    targets += grass_targets(state, nav, surf_capable=surf_capable)
     if training:
         targets += cave_training_targets(state, nav)
         targets += water_training_targets(state, nav)
