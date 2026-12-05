@@ -129,6 +129,13 @@ PLAYER_PC_ITEM_MENU_TASK = "Task_TopMenu_ItemStorageSubmenu_HandleInput"
 ITEM_PC_CALLBACK = "ItemPc_MainCB"  # player_pc.c: owns the Player's PC item-storage list
 ITEM_PC_TASK = "Task_ItemPcMain"  # player_pc.c: input task of the item-storage list
 
+#: src/item_menu.c bag-open callbacks. A field-started bag runs CB2_BagMenuFromStartMenu
+#: (Start-menu BAG entry) then CB2_OpenBagMenu (list/graphics setup) before
+#: CB2_BagMenuRun. Member of the CB2_BAG_SETUP family already known to battle detect; on
+#: the field they must be claimed as a non-busy ``menu.open`` bag scene so opening the
+#: bag builds a bounded decision frame instead of escalating ``scene.unknown``.
+BAG_OPEN_CALLBACKS = ("CB2_BagMenuFromStartMenu", "CB2_OpenBagMenu")
+
 #: every name the family needs; ``missing_symbols`` reports what the profile lacks
 REQUIRED_SYMBOLS: tuple[str, ...] = tuple(
     dict.fromkeys(
@@ -164,6 +171,7 @@ REQUIRED_SYMBOLS: tuple[str, ...] = tuple(
             PLAYER_PC_ITEM_MENU_TASK,
             ITEM_PC_CALLBACK,
             ITEM_PC_TASK,
+            *BAG_OPEN_CALLBACKS,
         )
     )
 )
