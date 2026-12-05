@@ -816,10 +816,89 @@ def test_successful_segment_start_clears_old_incident(live):
     home, start = live
     write_json(home / "incident.json", {"kind": "old incident"})
     child = start([{"wait": True}])
+    # Deterministic wait: a successful segment start must clear any old incident
+    # before we consider it done. Poll the incident absent observable itself rather
+    # than asserting right after `ready`, which the clear can still race (issue 493).
     wait_until(lambda: (home / "runs/live-0001/ready").exists())
-    assert not (home / "incident.json").exists()
+    wait_until(lambda: not (home / "incident.json").exists())
     (home / "stop").touch()
     assert child.wait(timeout=5) == 0
+
+
+def test_segment_start_clear_survives_slow_metadata_write(tmp_path, monkeypatch):
+    """GREEN: force the loaded-CI timing where the child signals `runs/.../ready`
+    before the supervisor's old-incident clear lands (simulated slow live-run.json
+    write). A deterministic test must await the clear observable itself, not trust
+    `ready`; waiting for incident.json absence passes here and in normal timing."""
+    import fcntl
+    import threading
+
+    import pokegent.supervisor as module
+
+    home = tmp_path / "live"
+    home.mkdir()
+    initial = home / "initial.state"
+    initial.write_text("initial")
+    (home / "current.state").write_text(str(initial) + "\n")
+    (home / "run.yaml").write_text("run: {}\n")
+    (home / "runs").mkdir(exist_ok=True)
+    (home / "incident.json").write_text(json.dumps({"kind": "old incident"}))
+    slow_runner = r'''
+import argparse, json, os, time
+from pathlib import Path
+p = argparse.ArgumentParser(); p.add_argument("command", choices=["run"])
+for key in ("state","config","objective","on-objective-done","decider","max-steps",
+            "run-id","out","viewer-port","objective-plan"):
+    p.add_argument("--"+key)
+p.add_argument("--allow-remote", action="store_true")
+p.add_argument("--no-state-fallback", action="store_true")
+a = p.parse_args()
+home = Path(os.environ["LIVE_HOME"]); out = Path(a.out)
+(out / "ready").touch()
+while not (home / "stop").exists():
+    time.sleep(.01)
+(out / "final.state").write_text(a.run_id)
+(out / "summary.json").write_text(json.dumps({"run_id": a.run_id, "exit_code": 0,
+    "stop_reason": "max_steps", "states": {"final": "final.state"}}))
+(out / "events.jsonl").write_text("")
+raise SystemExit(0)
+'''
+    runner = tmp_path / "slow runner"
+    runner.write_text(f"#!{sys.executable}\n" + slow_runner)
+    runner.chmod(0o700)
+    monkeypatch.setenv("LIVE_HOME", str(home))
+
+    # Simulate a slow/full disk in CI: the supervisor's live-run.json write before
+    # the incident clear takes long enough for the child to signal `ready` first.
+    real_write_json = module.write_json
+
+    def slow_running_metadata(path, value):
+        if path.name == "live-run.json" and value.get("status") == "running":
+            time.sleep(0.75)
+        real_write_json(path, value)
+
+    monkeypatch.setattr(module, "write_json", slow_running_metadata)
+
+    supervisor = Supervisor(Settings(
+        home=home, config=home / "run.yaml", objective=home / "objective.json",
+        runner=str(runner),
+    ))
+
+    def drive_segment():
+        with (home / "live.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            supervisor.segment(lock.fileno(), initial)
+
+    thread = threading.Thread(target=drive_segment)
+    thread.start()
+    try:
+        wait_until(lambda: (home / "runs/live-0001/ready").exists())
+        # Deterministic: await the clear observable itself until it lands, rather
+        # than asserting right after `ready` (which the slow write still precedes).
+        wait_until(lambda: not (home / "incident.json").exists())
+    finally:
+        (home / "stop").touch()
+        thread.join(timeout=10)
 
 
 def test_incident_not_written_without_the_lifecycle_lock(live):
