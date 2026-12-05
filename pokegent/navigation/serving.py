@@ -162,7 +162,12 @@ def serves_goal(
         if dest is not None:
             if dest == goal_map:
                 return True
-            if graph is not None and here is not None:
+            # ``leads_toward`` only has meaning against a named goal map.  A standing train
+            # objective (``goal_map`` None) has no destination to travel toward, so any door /
+            # warp / edge transit to ANOTHER map does not train and must REFUSE (False), not
+            # fall through to ``leads_toward(here, dest, None)`` which yields None and lets
+            # ranking offer the door-in/out ping-pong as an equal advance (WARP_PINGPONG).
+            if goal_map is not None and graph is not None and here is not None:
                 return graph.leads_toward(here, dest, goal_map)
         return False
     if goal_map is None:
