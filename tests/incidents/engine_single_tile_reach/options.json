@@ -1,0 +1,80 @@
+{
+  "options": [
+    {
+      "id": "dismount:13:16",
+      "outcome": "Step ashore. 3 steps away; steps ashore on one of 3 shore tiles; the land there has 91 tiles; from there you can reach One Island, Pokemon Center 1F, One Island, House 1, One Island, House 2, One Island, Harbor, One Island, Kindle Road.",
+      "objective": "unknown"
+    },
+    {
+      "id": "warp:3:12:3",
+      "outcome": "Go through the exit to One Island, Harbor. 4 steps. Crosses 2 encounter-risk tiles (wild Pokemon).",
+      "objective": "unknown"
+    },
+    {
+      "id": "talk:2",
+      "outcome": "Talk to a person. It is 7 tiles north and 1 tile east from you. 11 steps. Crosses 2 encounter-risk tiles (wild Pokemon). This does not serve the current objective. Conversation only; novelty is unknown. This person's script checks or changes story progress.",
+      "objective": ""
+    },
+    {
+      "id": "warp:3:12:2",
+      "outcome": "Go through the door to One Island, House 2. 14 steps. Crosses 2 encounter-risk tiles (wild Pokemon).",
+      "objective": "unknown"
+    },
+    {
+      "id": "warp:3:12:0",
+      "outcome": "Go through the door to One Island, Pokemon Center 1F. 16 steps. Crosses 2 encounter-risk tiles (wild Pokemon).",
+      "objective": "unknown"
+    },
+    {
+      "id": "warp:3:12:1",
+      "outcome": "Go through the door to One Island, House 1. 17 steps. Crosses 2 encounter-risk tiles (wild Pokemon).",
+      "objective": "unknown"
+    },
+    {
+      "id": "edge:E:3:45",
+      "outcome": "Leave the area to the east, toward One Island, Kindle Road. 24 steps. Crosses 2 encounter-risk tiles (wild Pokemon).",
+      "objective": "unknown"
+    },
+    {
+      "id": "tile:15:18",
+      "outcome": "Walk to a specific spot of this area (15, 18). 1 step. Crosses 1 encounter-risk tile (wild Pokemon). This does not serve the current objective.",
+      "objective": ""
+    },
+    {
+      "id": "sign:0",
+      "outcome": "Examine/use: scripted interaction. It is 6 tiles north and 1 tile west from you. 8 steps. Crosses 2 encounter-risk tiles (wild Pokemon). This does not serve the current objective.",
+      "objective": ""
+    },
+    {
+      "id": "sign:1",
+      "outcome": "Examine/use: scripted interaction. It is 13 tiles north from you. 16 steps. Crosses 2 encounter-risk tiles (wild Pokemon). This does not serve the current objective.",
+      "objective": ""
+    },
+    {
+      "id": "move:100:heal",
+      "outcome": "Use Teleport to return to the last healing location.",
+      "objective": "unknown"
+    },
+    {
+      "id": "open_start",
+      "outcome": "Press START once from the overworld and stop at the input-ready START menu; the next decision chooses an existing menu action.",
+      "objective": "unknown"
+    },
+    {
+      "id": "swap:22debaf0",
+      "outcome": "Swap the party order of ABRA (slot 1) and MAROWAK (slot 2); the resulting order is verified from party RAM.",
+      "objective": "unknown"
+    },
+    {
+      "id": "swap:4ab238ad",
+      "outcome": "Swap the party order of ABRA (slot 1) and ZAPDOS (slot 6); the resulting order is verified from party RAM.",
+      "objective": "unknown"
+    },
+    {
+      "id": "swap:5d3b92c1",
+      "outcome": "Swap the party order of ABRA (slot 1) and LAPRAS (slot 4); the resulting order is verified from party RAM.",
+      "objective": "unknown"
+    }
+  ],
+  "scene_id": "field.free"
+}

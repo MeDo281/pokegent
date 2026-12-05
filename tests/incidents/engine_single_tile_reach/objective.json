@@ -1,0 +1,27 @@
+{
+  "expires_at": null,
+  "forbid": [],
+  "kind": "train",
+  "objective_id": "train_abra_55_then_e4",
+  "rationale": "OBJECTIVE_NO_END: standing goal carries the explicit member Abra and level target 55, then the E4 rematch; progress is slow-visible via water surf until the agency lands the engine nav and Ruby fixes.",
+  "revision": 2499,
+  "schema_version": "objective/1",
+  "set_by": "agent",
+  "success_probes": [
+    {
+      "kind": "party_level",
+      "min_level": 55
+    }
+  ],
+  "target": {
+    "count": null,
+    "item": null,
+    "map": null,
+    "npc": null,
+    "quantity": null,
+    "species": null,
+    "warp": null,
+    "x": null,
+    "y": null
+  }
+}

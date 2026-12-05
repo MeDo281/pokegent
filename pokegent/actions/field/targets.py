@@ -568,6 +568,65 @@ def cave_training_targets(state: MapState, nav: N.Navigator) -> list[Target]:
     ]
 
 
+def water_training_targets(state: MapState, nav: N.Navigator) -> list[Target]:
+    """Offer one committed surf-training run on the reachable open water.
+
+    Public incident 20261205T000340.124428Z-RUN_CHURN / 20261205T010000.000000Z-SINGLE_TILE_NAV:
+    a Surf-capable player on a ``train`` objective got only SINGLE-TILE ``tile:`` moves (the
+    endpoints of the straight swim lines inside the current patch), so the agent hopped
+    14:18/15:18/15:19 forever instead of committing to a run.  Wild encounters trigger on
+    open water, so the fix is a dedicated target whose run poles are the two farthest
+    reachable water tiles; the ``WALK_IN_GRASS`` executor then loops between them (rolling
+    encounter steps) until a battle or its step bound -- a committed multi-step ``reach:``
+    rather than a micro-managed one-tile hop.  Surf-only maps (deep ocean between islands)
+    report ``grass == 0`` and have no tall grass, so this is the trainer's water analogue of
+    ``grass_targets`` / ``cave_training_targets``.
+    """
+    p = state.player
+    if p is None or not p.surfing:
+        return []
+    from pokegent.actions.field.surf.nav import is_swimmer
+
+    search = nav.search()
+    reachable: set[tuple[int, int]] = set()
+    for y in range(state.layout.height):
+        for x in range(state.layout.width):
+            tile = state.tile(x, y)
+            if not tile.surfable:
+                continue
+            node = search.best_at(x, y)
+            if node is not None and is_swimmer(nav, node):  # is_swimmer excludes waterfalls
+                reachable.add((x, y))
+    if len(reachable) < 2:
+        return []
+    # The farthest reachable pair (deterministic tie-break by coordinates) is the run pole.
+    first = last = None
+    span = -1
+    for a in reachable:
+        for b in reachable:
+            dist = abs(a[0] - b[0]) + abs(a[1] - b[1])
+            if dist > span:
+                span, first, last = dist, a, b
+    if first is None or last is None or span < 1:
+        return []
+    return [
+        Target(
+            f"reach:{first[0]}:{first[1]}",
+            "grass",
+            "none",
+            "Surf-train on this open water (commit to the run)",
+            (Approach(first), Approach(last)),
+            at=first,
+            info={
+                "patch": (first, last),
+                "endpoints": (first, last),
+                "map_name": state.identity.name,
+                "surface": "water",
+            },
+        )
+    ]
+
+
 def sign_targets(state: MapState, nav: N.Navigator) -> list[Target]:
     out = []
     for bg in state.bg_events:
@@ -653,6 +712,7 @@ def enumerate_targets(
     targets += grass_targets(state, nav)
     if training:
         targets += cave_training_targets(state, nav)
+        targets += water_training_targets(state, nav)
     targets += object_targets(
         state, nav, required_npc=required_npc,
         exempt_required_npc_hidden=exempt_required_npc_hidden,
