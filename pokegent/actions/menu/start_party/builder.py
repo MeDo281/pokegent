@@ -139,6 +139,20 @@ def _fingerprint(scene: str, model: MenuModel, snapshot: StateSnapshot) -> str:
             )
             for mon in snapshot.party
         ),
+        # PR 481 offers START teach options derived from the bag (which TM/HM items are
+        # present). Include the decision-relevant bag state so two bag states that yield a
+        # different teach surface never collide on one fingerprint (issue 482).
+        bag=tuple(
+            (
+                pocket.pocket,
+                tuple(
+                    (item.item_id, item.quantity)
+                    for item in pocket.items
+                    if item.quantity > 0 and item.item_id > 0
+                ),
+            )
+            for pocket in snapshot.bag
+        ),
         party_action=getattr(party_menu, "action_name", None),
         party_item=getattr(party_menu, "item_id", None),
     )
@@ -268,8 +282,20 @@ def _cant_use_here(snapshot: StateSnapshot, key: str) -> str | None:
 
 
 class StartPartyBuilder:
-    def __init__(self, item_options: ItemOptionBuilder | None = None) -> None:
+    def __init__(
+        self,
+        item_options: ItemOptionBuilder | None = None,
+        *,
+        objectives: Any = None,
+    ) -> None:
         self.item_options = item_options
+        self.objectives = objectives
+
+    def _objective(self, ctx: BuildContext) -> Any | None:
+        """The active objective (or resolved) the field family would teach toward, if reachable."""
+        if self.objectives is None or ctx.goal_id is None:
+            return None
+        return self.objectives(ctx.goal_id)
 
     def build(self, ctx: BuildContext) -> FrameDraft:
         scene = ctx.scene.scene_id
@@ -367,11 +393,25 @@ class StartPartyBuilder:
                     )
                 )
         if scene == R.START and self.item_options is not None:
-            options.extend(
+            teach_options = [
                 option
                 for option in self.item_options.build(ctx.snapshot, context="field")
                 if "teach_move" in option.facts.get("effect_classes", ())
-            )
+            ]
+            # Filter on legality like every other entry (issue 482): a teach option that the
+            # item catalog cannot execute here is a diagnostic, never an offered choice.
+            teach_options = [option for option in teach_options if option.chooseable]
+            objective = self._objective(ctx)
+            if objective is not None:
+                # Mark START teach options that advance the active objective exactly like
+                # field/builder.py, so ranking and hints prefer teaching move X to member Y.
+                # Import lazily: field.builder imports _training_targets from this module.
+                from pokegent.actions.field.builder import _mark_teach_options_serving_objective
+
+                teach_options = _mark_teach_options_serving_objective(
+                    teach_options, objective, ctx.snapshot
+                )
+            options.extend(teach_options)
         facts = party_facts(ctx.snapshot)
         targets = _training_targets(ctx, _tables_from_env())
         return FrameDraft(
