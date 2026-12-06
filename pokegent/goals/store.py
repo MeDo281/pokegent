@@ -495,14 +495,20 @@ class ObjectiveStore:
             return Proposal(True, (), new)
 
     def _already_satisfied(self, verdict: Validation) -> Reason | None:
-        """Reject a REACH only when fresh usable RAM proves its target is already met.
+        """Reject an objective at admission only when fresh usable RAM proves its derived
+        target is already met: a reach you are standing in, or a dex species/count you
+        already own. Such an objective would be marked complete on the first usable
+        snapshot and cleared at the next safe boundary, dropping the revision to null.
 
-        The target is represented by the derived probe (auto-added from ``target``) or by an
-        explicit ``map_arrival`` probe for the same map; both mean "already at the destination".
+        The reach target is represented by the derived probe (auto-added from ``target``)
+        or by an explicit ``map_arrival`` probe for the same map; both mean "already at
+        the destination".  A dex/collect target is represented by its ``dex_owned`` /
+        ``dex_count`` probes.
         """
         resolved = verdict.resolved
-        if resolved is None or resolved.objective.kind != "reach" or self._snapshot is None:
+        if resolved is None or self._snapshot is None:
             return None
+        kind = resolved.objective.kind
         target_key = resolved.target.map_key
         probes = tuple(
             probe
@@ -511,6 +517,11 @@ class ObjectiveStore:
             or (probe.kind == "map_arrival" and probe.map_key == target_key)
         )
         if not probes:
+            return None
+        dex_target = kind in ("dex", "collect") and all(
+            probe.kind in ("dex_owned", "dex_count") for probe in probes
+        )
+        if kind != "reach" and not dex_target:
             return None
         try:
             snapshot = self._snapshot()
@@ -523,9 +534,15 @@ class ObjectiveStore:
         if not all(evaluate_probe(probe, snapshot) for probe in probes):
             return None
         target = resolved.target
-        detail = f"current snapshot is already in reach map {target.group}:{target.number}"
-        if target.x is not None and target.y is not None:
-            detail += f" at tile ({target.x}, {target.y})"
+        if kind == "reach":
+            detail = f"current snapshot is already in reach map {target.group}:{target.number}"
+            if target.x is not None and target.y is not None:
+                detail += f" at tile ({target.x}, {target.y})"
+        else:
+            detail = (
+                "current snapshot already satisfies the dex target "
+                f"{target.species or target.count}"
+            )
         return Reason("objective_already_satisfied", "target", detail)
 
     def _completion_committed(self, objective: Objective) -> bool:
