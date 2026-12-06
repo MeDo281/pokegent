@@ -10,6 +10,7 @@ from pokegent.games.gen3.firered.reader.schemas import (
     FlagSet,
     Health,
     Player,
+    Pokedex,
     ReadError,
     StateSnapshot,
     VarTable,
@@ -33,7 +34,7 @@ class Directory:
         return None
 
 
-def snapshot(*, usable=True, map_key=MAP_KEY, x=4, y=5, flags=()):
+def snapshot(*, usable=True, map_key=MAP_KEY, x=4, y=5, flags=(), owned=()):
     return StateSnapshot.create(
         rom_profile="synthetic",
         snapshot_seq=1,
@@ -59,6 +60,9 @@ def snapshot(*, usable=True, map_key=MAP_KEY, x=4, y=5, flags=()):
         else None,
         flags=FlagSet(set_ids=tuple(sorted(flags))) if usable else None,
         vars=VarTable() if usable else None,
+        pokedex=Pokedex(owned=tuple(sorted(owned)), seen=tuple(sorted(owned)))
+        if usable
+        else None,
     )
 
 
@@ -68,6 +72,20 @@ def reach(revision, *, target=None, objective_id=None):
         "revision": revision,
         "kind": "reach",
         "target": target or {"map": MAP},
+    }
+
+
+def dex(revision, *, species=None, count=None, objective_id=None):
+    target = {}
+    if species is not None:
+        target["species"] = species
+    if count is not None:
+        target["count"] = count
+    return {
+        "objective_id": objective_id or f"dex{revision}",
+        "revision": revision,
+        "kind": "dex",
+        "target": target,
     }
 
 
@@ -169,6 +187,45 @@ def test_rejection_is_silent_for_tracker_and_preserves_active(tmp_path):
     assert tracker.objective.objective_id == "hold1"
     assert tracker.objective.revision == 1
     assert MILESTONE_COMPLETED not in {event.type for event in tracker.update(current)}
+
+
+def test_already_owned_dex_species_is_rejected_not_accepted(tmp_path):
+    # A dex objective whose target species is already in the owned dex must be rejected at
+    # admission, not accepted and then self-cleared to null at the next safe boundary
+    # (the live rev-2695 dex_route_24 drop).
+    store = store_with_active(tmp_path)
+    store.bind_snapshot(lambda: snapshot(owned=(63, 10, 14, 16)))
+
+    result = store.propose(dex(2, species=63))
+
+    assert_rejected_cleanly(store, result)
+
+
+def test_dex_count_already_met_is_rejected_not_accepted(tmp_path):
+    store = store_with_active(tmp_path)
+    store.bind_snapshot(lambda: snapshot(owned=(1, 2, 3, 4, 5)))
+
+    result = store.propose(dex(2, count=3))
+
+    assert_rejected_cleanly(store, result)
+
+
+def test_unowned_dex_species_is_still_accepted(tmp_path):
+    store = store_with_active(tmp_path)
+    store.bind_snapshot(lambda: snapshot(owned=(1, 2, 3)))
+
+    result = store.propose(dex(2, species=63))
+
+    assert result.accepted is True
+    assert store.current().objective_id == "dex2"
+    assert store.current().revision == 2
+
+
+def test_dex_with_unreadable_snapshot_is_still_accepted(tmp_path):
+    store = store_with_active(tmp_path)
+    store.bind_snapshot(lambda: snapshot(usable=False))
+
+    assert store.propose(dex(2, species=63)).accepted is True
 
 
 def test_validation_and_other_kinds_keep_existing_behavior(tmp_path):
