@@ -59,12 +59,16 @@ def free_field_settled(obs: Any) -> bool:
 
 
 def _fishing_result_dialog(obs: Any) -> bool:
-    """A post-cast no-bite result arrives as a button-wait dialog box (not a battle).
+    """A post-cast no-bite result arrives as a dialog box (not a battle).
 
     ``Task_Fishing`` holds the avatar for the whole roll and delivers the no-bite/got-away result
-    as a message box (``waiting_for_button`` True, scene under ``dialog.*``), it does not return to
-    a flat settled field.  Treat that box as the no-battle terminal so the cast resolves instead of
-    timing out at ``TERMINAL_FRAMES``.  A ``dialog.printing`` pass (mid-roll) is not the terminal.
+    as a message box (scene under ``dialog.*``), it does not return to a flat settled field.  Treat
+    that box as the no-battle terminal so the cast resolves instead of timing out at
+    ``TERMINAL_FRAMES``.  The box can be a button-wait (``waiting_for_button`` True) or an
+    auto-dismiss (``waiting_for_button`` False, ``any_active`` True); both are the no-bite result.
+    The mid-reel "dots" dialog also prints with ``waiting_for_button`` False, but the rod task still
+    holds the avatar (``prevent_step`` True) -- requiring ``prevent_step`` False keeps that box out
+    of the terminal, so a naive ``waiting_for_button``-only check cannot settle mid-roll.
     """
     scene = getattr(obs, "scene", None)
     if scene is None or getattr(scene, "scene_id", "").startswith(BATTLE_PREFIX):
@@ -79,7 +83,7 @@ def _fishing_result_dialog(obs: Any) -> bool:
     return bool(
         ui.field.prevent_step is False
         and ui.field.fade_active is False
-        and ui.text.waiting_for_button is True
+        and (ui.text.waiting_for_button is True or ui.text.any_active is True)
     )
 
 
