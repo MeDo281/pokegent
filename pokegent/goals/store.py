@@ -509,19 +509,20 @@ class ObjectiveStore:
         if resolved is None or self._snapshot is None:
             return None
         kind = resolved.objective.kind
-        target_key = resolved.target.map_key
-        probes = tuple(
-            probe
-            for probe in resolved.probes
-            if probe.derived
-            or (probe.kind == "map_arrival" and probe.map_key == target_key)
-        )
+        probes = resolved.probes
         if not probes:
             return None
-        dex_target = kind in ("dex", "collect") and all(
+        # Only the target kinds whose success the tracker can prove from RAM are guarded:
+        # reach (standing in the destination) and dex/collect (owned species / count).
+        # A satisfied subset of a compound must never prove the whole objective is done,
+        # so the full probe set is evaluated with the same AND semantics the tracker uses.
+        if kind == "reach":
+            pass
+        elif kind in ("dex", "collect") and all(
             probe.kind in ("dex_owned", "dex_count") for probe in probes
-        )
-        if kind != "reach" and not dex_target:
+        ):
+            pass
+        else:
             return None
         try:
             snapshot = self._snapshot()
@@ -531,7 +532,7 @@ class ObjectiveStore:
             return None
         from pokegent.goals.tracker import evaluate_probe
 
-        if not all(evaluate_probe(probe, snapshot) for probe in probes):
+        if not all(self._probe_satisfied(probe, snapshot, evaluate_probe) for probe in probes):
             return None
         target = resolved.target
         if kind == "reach":
@@ -544,6 +545,20 @@ class ObjectiveStore:
                 f"{target.species or target.count}"
             )
         return Reason("objective_already_satisfied", "target", detail)
+
+    @staticmethod
+    def _probe_satisfied(probe, snapshot, evaluate_probe) -> bool:
+        """One success probe against one snapshot, with ``any_of`` recursed as OR.
+
+        Mirrors ``tracker.evaluate_probe`` so admission and completion agree on what
+        "satisfied" means for a compound objective.
+        """
+        if probe.kind == "any_of":
+            return any(
+                ObjectiveStore._probe_satisfied(child, snapshot, evaluate_probe)
+                for child in probe.children
+            )
+        return evaluate_probe(probe, snapshot)
 
     def _completion_committed(self, objective: Objective) -> bool:
         return (objective.objective_id, objective.revision) in self._committed_completions
