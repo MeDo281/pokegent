@@ -218,6 +218,47 @@ def test_reach_with_unsatisfied_explicit_probe_is_still_accepted(tmp_path):
     assert store.current().objective_id == "probe2"
 
 
+def test_explicit_map_arrival_probe_for_current_map_is_rejected(tmp_path):
+    """An explicit map_arrival probe for the map we are already on must be rejected,
+    not accepted-then-completed-then-cleared (the hold_for_ruby_gate stall)."""
+    store = store_with_active(tmp_path)
+    store.bind_snapshot(lambda: snapshot())
+
+    result = store.propose(
+        {
+            "objective_id": "park2",
+            "revision": 2,
+            "kind": "reach",
+            "target": {"map": MAP},
+            "success_probes": [{"kind": "map_arrival", "map": MAP}],
+        }
+    )
+
+    assert_rejected_cleanly(store, result)
+
+
+def test_explicit_map_arrival_probe_for_other_known_map_is_still_accepted(tmp_path, monkeypatch):
+    import importlib
+
+    module = importlib.import_module("pokegent.goals.validate")
+    monkeypatch.setattr(module, "resolve_map", lambda name: (9, 9) if name == "Far" else (3, 7))
+    store = store_with_active(tmp_path)
+    store.bind_snapshot(lambda: snapshot())
+
+    result = store.propose(
+        {
+            "objective_id": "park4",
+            "revision": 2,
+            "kind": "reach",
+            "target": {"map": MAP},
+            "success_probes": [{"kind": "map_arrival", "map": "Far"}],
+        }
+    )
+
+    assert result.accepted is True
+    assert store.current().objective_id == "park4"
+
+
 def test_server_objective_propose_returns_typed_rejection(tmp_path):
     from pokegent.server import ExternalDecider
 

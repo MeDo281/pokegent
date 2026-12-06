@@ -495,11 +495,21 @@ class ObjectiveStore:
             return Proposal(True, (), new)
 
     def _already_satisfied(self, verdict: Validation) -> Reason | None:
-        """Reject a REACH only when fresh usable RAM proves its derived target is met."""
+        """Reject a REACH only when fresh usable RAM proves its target is already met.
+
+        The target is represented by the derived probe (auto-added from ``target``) or by an
+        explicit ``map_arrival`` probe for the same map; both mean "already at the destination".
+        """
         resolved = verdict.resolved
         if resolved is None or resolved.objective.kind != "reach" or self._snapshot is None:
             return None
-        probes = tuple(probe for probe in resolved.probes if probe.derived)
+        target_key = resolved.target.map_key
+        probes = tuple(
+            probe
+            for probe in resolved.probes
+            if probe.derived
+            or (probe.kind == "map_arrival" and probe.map_key == target_key)
+        )
         if not probes:
             return None
         try:
