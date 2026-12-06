@@ -24,8 +24,9 @@ correct and must not change.  Test-only: no production code is modified.
 
 from types import SimpleNamespace
 
-from pokegent.actions.field import fishing
 from test_field_fishing import _obs
+
+from pokegent.actions.field import fishing
 
 
 def _auto_dismiss_box(scene: str, *, frame: int, prevent_step: bool):
