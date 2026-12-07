@@ -520,6 +520,17 @@ class NavigationPlanner:
             ]
             | None
         ) = None
+        # Deepest OPEN forward crossing on the corridor reached while expanding through it.  Used
+        # as the frontier tip only when the search ends with no unmet (closed) crossing to name.
+        available_frontier: (
+            tuple[
+                int,
+                int,
+                tuple[NavigationNode, frozenset[int]],
+                NavigationEdge,
+            ]
+            | None
+        ) = None
         while heap and explored < limit:
             cost, _order, search_state = heapq.heappop(heap)
             node, stateful_flags = search_state
@@ -535,11 +546,17 @@ class NavigationPlanner:
                 live=live if node.map_key == start.map_key else None,
                 include_unmet=True,
             ):
+                if edge.destination.map_key not in rank:
+                    # Only a corridor transition is a frontier this fallback can name: a branch
+                    # off the map corridor can be the whole available world (live-0463 spent 75k
+                    # expansions there) and would eat the reserve before the corridor gate.
+                    continue
+                source_rank = rank.get(node.map_key)
+                destination_rank = rank.get(edge.destination.map_key)
                 if edge.unmet:
-                    source_rank = rank.get(node.map_key)
-                    destination_rank = rank.get(edge.destination.map_key)
                     if (
                         source_rank is not None
+                        and destination_rank is not None
                         and destination_rank == source_rank + 1
                         and (
                             frontier is None
@@ -549,11 +566,31 @@ class NavigationPlanner:
                     ):
                         frontier = destination_rank, cost + edge.cost, search_state, edge
                     continue
-                if edge.destination.map_key not in rank:
-                    # Only a corridor transition is a frontier this fallback can name: a branch
-                    # off the map corridor can be the whole available world (live-0463 spent 75k
-                    # expansions there) and would eat the reserve before the corridor gate.
-                    continue
+                # An available forward crossing that advances to the next map on the corridor is
+                # the deepest OPEN transition reached so far. Keep expanding through it (a deeper
+                # closed transition may still exist), but remember it as the fallback tip: when the
+                # whole open corridor does not end in an unmet crossing yet the allowance runs out
+                # (live Route 23 -> Victory Road, badge-guard crossing is available), the caller
+                # must still get a named walk up to it instead of a bare "truncated" fact.
+                if (
+                    destination_rank is not None
+                    and source_rank is not None
+                    and destination_rank == source_rank + 1
+                    and (
+                        available_frontier is None
+                        or destination_rank > available_frontier[0]
+                        or (
+                            destination_rank == available_frontier[0]
+                            and cost + edge.cost < available_frontier[1]
+                        )
+                    )
+                ):
+                    available_frontier = (
+                        destination_rank,
+                        cost + edge.cost,
+                        search_state,
+                        edge,
+                    )
                 new_cost = cost + edge.cost
                 next_flags = self._next_stateful_flags(stateful_flags, edge, tracked_flags)
                 next_state = edge.destination, next_flags
@@ -562,6 +599,8 @@ class NavigationPlanner:
                 distance[next_state] = new_cost
                 parent[next_state] = search_state, edge
                 heapq.heappush(heap, (new_cost, next(sequence), next_state))
+        if frontier is None:
+            frontier = available_frontier
         if frontier is None:
             return None
         _, cost, search_state, edge = frontier
