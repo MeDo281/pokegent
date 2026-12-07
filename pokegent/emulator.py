@@ -499,13 +499,19 @@ class PyBoyEmulator(Emulator):
         releases after ``delay`` ticks which can cause issues with Gen 1
         walk registration that needs multi-frame holds.
         """
-        button = button.lower()
-        if button not in self.BUTTONS:
-            raise ValueError(f"Unknown button '{button}'. Valid: {self.BUTTONS}")
+        if not isinstance(button, str):
+            raise InputRejected("PyBoy press requires one button name")
+        (button,) = normalize_buttons(button, allowed=self.BUTTONS, chords=frozenset())
+        if type(frames) is not int or frames < 1:
+            raise ValueError("frames must be a positive integer")
         pb = self._pyboy
-        pb.button_press(button)  # type: ignore[union-attr]
-        self.tick(frames)
-        pb.button_release(button)  # type: ignore[union-attr]
+        if pb is None:
+            raise EmulatorError("PyBoy backend is not loaded")
+        try:
+            pb.button_press(button)  # type: ignore[attr-defined]
+            self.tick(frames)
+        finally:
+            pb.button_release(button)  # type: ignore[attr-defined]
 
     def release_all(self) -> None:
         """Release all buttons."""
@@ -534,19 +540,33 @@ class PyBoyEmulator(Emulator):
     # -- memory -------------------------------------------------------------
 
     def read_u8(self, addr: int) -> int:
-        return self._pyboy.memory[addr] & 0xFF  # type: ignore[index]
+        return self.read_range(addr, 1)[0]
 
     def read_u16(self, addr: int) -> int:
-        lo = self._pyboy.memory[addr] & 0xFF  # type: ignore[index]
-        hi = self._pyboy.memory[addr + 1] & 0xFF  # type: ignore[index]
-        return (hi << 8) | lo
+        return int.from_bytes(self.read_range(addr, 2), "little")
 
     def read_u32(self, addr: int) -> int:
-        b = bytes(self._pyboy.memory[addr : addr + 4])  # type: ignore[index]
-        return int.from_bytes(b, "little")
+        return int.from_bytes(self.read_range(addr, 4), "little")
 
     def read_range(self, addr: int, size: int) -> bytes:
-        return bytes(self._pyboy.memory[addr : addr + size])  # type: ignore[index]
+        """Read an exact range in the current 16-bit GB address space.
+
+        This validates bounds, not bank identity or game-specific memory semantics.
+        An exclusive end of 0x10000 is valid; a nonempty read may not start there.
+        """
+        if type(addr) is not int or type(size) is not int:
+            raise MemoryAccessError("address and size must be integers")
+        if addr < 0 or size < 0 or addr + size > 0x10000:
+            raise MemoryAccessError(f"bad GB range 0x{addr:X}+{size}")
+        if size == 0:
+            return b""
+        pb = self._pyboy
+        if pb is None:
+            raise EmulatorError("PyBoy backend is not loaded")
+        data = bytes(pb.memory[addr : addr + size])  # type: ignore[attr-defined]
+        if len(data) != size:
+            raise MemoryAccessError(f"short GB read: expected {size}, got {len(data)}")
+        return data
 
     # -- save / load --------------------------------------------------------
 
