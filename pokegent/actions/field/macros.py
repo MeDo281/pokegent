@@ -2781,9 +2781,11 @@ class FieldMacros:
             confirm_retries=2,
         )
         # Task_FlyMap is installed asynchronously after the menu confirmation, but its states
-        # 0..3 only build the map and wait for the palette fade.  State 4 is the first one that
-        # calls GetRegionMapInput.  Wait for the fade, then give the task one turn to enter that
-        # input state before sending cursor directions.
+        # 0..3 only build the region map and wait for the palette fade.  State 4 is the first
+        # one that calls GetRegionMapInput.  Wait until the cursor is genuinely RAM-verified in
+        # its input state before sending any direction; the build spans several frames (the
+        # region map loads asynchronously), so never assume state 4 one frame after the fade.
+        # The probe stays fail-closed: an unreadable cursor is never guessed.
         obs = yield WaitUntil(
             lambda current: bool(
                 self._ui(current.snapshot).field.fade_active is False
@@ -2791,8 +2793,11 @@ class FieldMacros:
                     task.func.name == "Task_FlyMap"
                     for task in self._ui(current.snapshot).tasks.active
                 )
+                and (info := self._ui(current.snapshot).fly_map) is not None
+                and info.input_ready is True
             ),
             max_frames=180,
+            failure_reason="Fly map did not reach its RAM-verified input state in time",
         )
         obs = yield Advance(frames=1)
         destination = fly.DESTINATIONS_BY_KEY.get(
