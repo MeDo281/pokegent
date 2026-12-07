@@ -6,6 +6,13 @@ Pokegent is an LLM agent that plays Pokémon FireRed through mGBA. It reads curr
 presents typed legal actions, executes one action at a time, and checks the result against RAM.
 The optional System One provider supports `agent`, `hybrid` (default), and `system1` modes.
 
+## Start playing with your own agent
+
+**New user or agent? Start with [SETUP.md](SETUP.md).** It explains the initial conversation,
+supported ROMs, fresh/resume choice, local setup, external-agent mode and optional upstream
+contributions. The technical quick start below is for ROM-free development checks, not a
+complete emulator installation.
+
 ## Requirements
 
 For the ROM-free setup and checks:
