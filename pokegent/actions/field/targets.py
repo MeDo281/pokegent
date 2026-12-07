@@ -712,11 +712,34 @@ def pc_targets(state: MapState, nav: N.Navigator) -> list[Target]:
     return out
 
 
-def tile_target(state: MapState, x: int, y: int) -> Target:
+def tile_target(
+    state: MapState, x: int, y: int, *, warp_step: bool = False
+) -> Target:
+    # A ``reach`` objective onto a step-trigger warp tile (a cave door, ladder or warp pad,
+    # e.g. the Lorelei cave door at Indigo Plateau PC 1F tile (4,1)) must surface as a
+    # walk/stand ONTO the tile so the step warp fires.  ``final="none"`` (the plain tile
+    # default) is refused by :func:`plan_target` on any terminal tile ("a warp tile on the
+    # way is a trap, not a standing place"), so from anywhere not already on the tile there
+    # was no exposed walk and the step trigger never fired.  The builder marks ONLY the
+    # active objective's DESTINATION tile as ``warp_step`` (walk onto that step warp to fire
+    # it): a pass-through warp tile on a forward-walk / corridor-frontier path is never a
+    # standing place, so it must not surface as a competing route step (route decider #132
+    # regression).  Door tiles are entered by standing south and pressing A, never by
+    # walking onto them, so they stay ``"none"`` even as a destination.
+    final = "none"
+    if warp_step:
+        final = next(
+            (
+                ("step" if (w.trigger or "step") != "door" else "none")
+                for w in state.warps
+                if w.x == x and w.y == y
+            ),
+            "none",
+        )
     return Target(
         f"tile:{x}:{y}",
         "tile",
-        "none",
+        final,
         f"Walk to a specific spot of this area ({x}, {y})",
         (Approach((x, y), None),),
         at=(x, y),
@@ -729,6 +752,7 @@ def enumerate_targets(
     nav: N.Navigator,
     *,
     tiles: tuple[tuple[int, int], ...] = (),
+    warp_step_tiles: frozenset[tuple[int, int]] = frozenset(),
     training: bool = False,
     required_npc: int | None = None,
     exempt_required_npc_hidden: bool = False,
@@ -751,7 +775,10 @@ def enumerate_targets(
     # Hidden items remain adapter facts, but their walk/face/dialog interaction is not
     # represented by the proven executable target contract yet.
     targets += sign_targets(state, nav)
-    targets += [tile_target(state, x, y) for x, y in tiles]
+    targets += [
+        tile_target(state, x, y, warp_step=(x, y) in warp_step_tiles)
+        for x, y in tiles
+    ]
     return targets
 
 

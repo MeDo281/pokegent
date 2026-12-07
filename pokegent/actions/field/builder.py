@@ -518,6 +518,12 @@ class FieldBuilder:
         search = nav.search()
         signature = capability_signature(snap)
         tiles = self._objective_tiles(resolved, map_key)
+        # Only the objective's own DESTINATION tile may be walked onto when it is a step
+        # warp (the Lorelei cave door, tile (4,1)); forward-walk / corridor-frontier
+        # pass-through tiles never are standing places, so they must not surface as step
+        # tiles (route decider #132 regression).  ``_objective_tiles`` returns exactly the
+        # active objective's target tile, so that set is the warp-step set.
+        warp_step_tiles = frozenset(self._objective_tiles(resolved, map_key))
         local_search = None
         local_tiles = ()
         if ctx.goal_id is None:
@@ -656,6 +662,7 @@ class FieldBuilder:
             state,
             nav,
             tiles=tiles,
+            warp_step_tiles=warp_step_tiles,
             required_npc=obj_required_npc,
             exempt_required_npc_hidden=(
                 objective is not None and objective.kind != "talk"
