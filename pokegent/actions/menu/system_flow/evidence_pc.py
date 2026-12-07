@@ -69,6 +69,13 @@ def classify(snapshot: StateSnapshot, ui: UiEvidence) -> Verdict | None:
         # one B is still the way out (at the confirm it means NO = leave), but it is not provable
         # that the box is taking input, so the claim is weaker and the option the same B
         return v(0.8, False, phase="storage_other", menu="pc_storage")
+    if cb == S.ITEM_PC_CALLBACK:
+        if task_named(ui, S.ITEM_PC_TASK) is not None:
+            # player_pc.c ItemPc_MainCB owns the item-storage list; one B backs out to the
+            # Player's PC menu. Claim non-busy so the runner builds a decision frame rather
+            # than escalating scene.unknown forever on a save that resumes inside the PC.
+            return v(0.95, False, phase="item_list", menu="player_pc_items")
+        return v(0.85, False, phase="item_pc_transition", menu="player_pc_items")
     if cb in _FIELD_CALLBACKS:
         if task_named(ui, S.PLAYER_PC_ITEM_MENU_TASK) is not None:
             return v(0.95, False, phase="player_pc_item_menu", menu="player_pc_items")

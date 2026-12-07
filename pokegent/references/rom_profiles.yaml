@@ -737,6 +737,14 @@ profiles:
         verified_by:
           - "ui_survey: historical local validation over 1279 raw mGBA states of this ROM in local RAM fixtures (RAM images), 2026-10-08: seen as gMain.callback2 in 5 states"
           - "ui_probe: historical local validation, real inputs on the real emulator via EmulatorActor, 2026-10-08, scenario bag: callback2 while the bag screen is up"
+      CB2_BagMenuFromStartMenu:
+        address: 0x08107EB8
+        source: "pret origin/symbols pokefirered.sym (FireRed USA Rev 0): CB2_BagMenuFromStartMenu, the Start-menu BAG entry point in src/item_menu.c that opens the field bag; installed as the active callback while the bag is opening. Member of the CB2_BAG_SETUP family already recognised in battle detect."
+        verified_by: ["pret origin/symbols pokefirered.sym (public FireRed USA Rev 0 symbol map): 08107eb8 g 00000014 CB2_BagMenuFromStartMenu"]
+      CB2_OpenBagMenu:
+        address: 0x08107F10
+        source: "pret origin/symbols pokefirered.sym (FireRed USA Rev 0): CB2_OpenBagMenu, the src/item_menu.c bag-open setup callback that initialises the bag list and graphics before CB2_BagMenuRun takes over; the active callback while the bag is opening from the field. Member of the CB2_BAG_SETUP family already recognised in battle detect."
+        verified_by: ["pret origin/symbols pokefirered.sym (public FireRed USA Rev 0 symbol map): 08107f10 l 0000002a CB2_OpenBagMenu"]
       CB2_PSA:
         address: 0x0811C6FC
         source: "observed live: callback2 0x0811C6FC during field Potion use; pret pokefirered 037335f4 src/pokemon_special_anim.c:105 CB2_PSA"
@@ -1049,6 +1057,14 @@ profiles:
         address: 0x080EBAB8
         source: "discovered: pret pokefirered 037335f4 src/player_pc.c:287-316 handles the three-row withdraw/deposit/cancel item-storage submenu"
         verified_by: ["pret origin/symbols pokefirered.sym; live ROM acceptance traverses Player PC item storage"]
+      ItemPc_MainCB:
+        address: 0x0810D470
+        source: "pret origin/symbols pokefirered.sym (FireRed USA Rev 0): ItemPc_MainCB, the item_pc.c main callback that owns the Player's PC item-storage list screen; installed while the withdraw/deposit list menu is up"
+        verified_by: ["pret origin/symbols pokefirered.sym (public FireRed USA Rev 0 symbol map): 0810d470 ItemPc_MainCB"]
+      Task_ItemPcMain:
+        address: 0x0810DEA0
+        source: "pret origin/symbols pokefirered.sym (FireRed USA Rev 0): Task_ItemPcMain, the item_pc.c input task that drives the item-storage list menu"
+        verified_by: ["pret origin/symbols pokefirered.sym (public FireRed USA Rev 0 symbol map): 0810dea0 Task_ItemPcMain"]
       sMenuActions_TopMenu:
         address: 0x084021E8
         size: 0x18

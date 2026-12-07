@@ -126,6 +126,26 @@ PC_STORAGE_SELECTED_MON_TASK = "Task_OnSelectedMon"
 PC_MENU_TASK = "Task_PCMainMenu"
 PLAYER_PC_MENU_TASK = "Task_TopMenuHandleInput"
 PLAYER_PC_ITEM_MENU_TASK = "Task_TopMenu_ItemStorageSubmenu_HandleInput"
+ITEM_PC_CALLBACK = "ItemPc_MainCB"  # player_pc.c: owns the Player's PC item-storage list
+ITEM_PC_TASK = "Task_ItemPcMain"  # player_pc.c: input task of the item-storage list
+
+#: src/item_menu.c bag-open callbacks. A field-started bag runs CB2_BagMenuFromStartMenu
+#: (Start-menu BAG entry) then CB2_OpenBagMenu (list/graphics setup) before
+#: CB2_BagMenuRun. Member of the CB2_BAG_SETUP family already known to battle detect; on
+#: the field they must be claimed as a non-busy ``menu.open`` bag scene so opening the
+#: bag builds a bounded decision frame instead of escalating ``scene.unknown``.
+BAG_OPEN_CALLBACKS = ("CB2_BagMenuFromStartMenu", "CB2_OpenBagMenu")
+
+#: src/region_map.c. The field town map (SELECT / START>TOWN MAP) and the Fly
+#: destination screen share the ``CB2_RegionMap`` callback (0x080C08B4); the active
+#: ``Task_FlyMap`` is what distinguishes the Fly flow, which the field family owns as
+#: ``menu.fly_map``. On the plain town map no field detector claims the callback and the
+#: menu.open generic claim does not fire (``region_map`` is not a corroborated generic
+#: menu type), so opening the map escalated ``scene.unknown``. Member of the region-map
+#: screen family; on the field it must be claimed as a non-busy ``menu.open`` region-map
+#: scene so B backs out to the field instead of freezing.
+REGION_MAP_CALLBACK = "CB2_RegionMap"
+FLY_MAP_TASK = "Task_FlyMap"
 
 #: every name the family needs; ``missing_symbols`` reports what the profile lacks
 REQUIRED_SYMBOLS: tuple[str, ...] = tuple(
@@ -160,6 +180,11 @@ REQUIRED_SYMBOLS: tuple[str, ...] = tuple(
             PC_MENU_TASK,
             PLAYER_PC_MENU_TASK,
             PLAYER_PC_ITEM_MENU_TASK,
+            ITEM_PC_CALLBACK,
+            ITEM_PC_TASK,
+            *BAG_OPEN_CALLBACKS,
+            REGION_MAP_CALLBACK,
+            FLY_MAP_TASK,
         )
     )
 )

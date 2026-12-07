@@ -111,10 +111,48 @@ GENERIC_MENU = ForeignMenu(
 def classify_generic(snapshot: StateSnapshot, ui: UiEvidence) -> Verdict | None:
     """Claim a supported open menu which no more-specific family claimed (agent #67)."""
     from pokegent.actions.menu.dialog.evidence import party_close_message_waiting
+    from pokegent.actions.menu.system_flow.evidence import any_task
+    from pokegent.actions.menu.system_flow.symbols import (
+        BAG_OPEN_CALLBACKS,
+        FLY_MAP_TASK,
+        REGION_MAP_CALLBACK,
+    )
 
     if party_close_message_waiting(ui):
         return None  # The source-bound message acknowledgement owns input, not generic B.
     cb = callback_name(ui)
+    # The field town map (SELECT / START>TOWN MAP) shares CB2_RegionMap with the Fly
+    # destination screen; Task_FlyMap marks the Fly flow, which the field family owns as
+    # menu.fly_map (specificity 30 beats this generic claim). On the plain town map no
+    # field detector claims it and region_map is not a corroborated generic menu type, so
+    # opening the map escalated scene.unknown (region-map screen family, same freeze class
+    # as the bag/PC oversights). Claim it as a non-busy menu.open region-map scene so B
+    # backs to the field instead of freezing.
+    if (
+        not ui.main.in_battle
+        and cb == REGION_MAP_CALLBACK
+        and not any_task(ui, (FLY_MAP_TASK,))
+    ):
+        cap = confidence_cap(ui, "main", "tasks", "menu")
+        return Verdict(
+            "menu.open",
+            min(0.85, cap),
+            False,
+            {"callback": cb, "menu": "region_map", "phase": "region_map"},
+        )
+    # A field-started bag (Start menu -> BAG) is still opening while the callback is
+    # CB2_BagMenuFromStartMenu then CB2_OpenBagMenu: the bag list is not corroborated
+    # yet (menu_type is not "bag"), so the bag branch below would not fire. Claim it as
+    # a non-busy menu.open bag scene so opening the bag builds a bounded decision frame
+    # instead of escalating scene.unknown (live-0603: a give-EXP-share to KADABRA froze).
+    if not ui.main.in_battle and cb in BAG_OPEN_CALLBACKS:
+        cap = confidence_cap(ui, "main", "tasks", "menu")
+        return Verdict(
+            "menu.open",
+            min(0.85, cap),
+            False,
+            {"callback": cb, "menu": "bag", "phase": "bag_open"},
+        )
     # Menu callbacks legitimately change while a bag, party, summary, PC, or
     # START sub-prompt is active.  The corroborated menu evidence, not the
     # overworld callback name, is the ownership boundary for this safety net.
