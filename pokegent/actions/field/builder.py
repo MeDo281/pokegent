@@ -3101,10 +3101,30 @@ class FieldBuilder:
                 "end_y": last[1],
                 "max_steps": 120,
             }
+        if target.kind == "tile":
+            args: dict[str, object] = {"x": info["x"], "y": info["y"]}
+            if target.final == "step" and info.get("dest") is not None:
+                # The objective's destination tile IS a step warp (Lorelei cave door): walking
+                # onto it fires the warp, so the executor must land ON the tile and the reach
+                # completes via warp_done, not at_tile (the map changes on the step).
+                dest = info["dest"]
+                args.update(
+                    warp_step=True,
+                    dest_group=dest[0],
+                    dest_number=dest[1],
+                )
+            return WALK_TO, args
         return WALK_TO, {"x": info["x"], "y": info["y"]}
 
     @staticmethod
     def _postcondition(target: T.Target) -> str | None:
+        if target.kind == "tile":
+            # A reach onto a step-warp destination tile completes by warping out (the map
+            # changes), so bind warp_done where the tile carries a step warp; plain tile
+            # reaches keep at_tile.
+            if target.final == "step" and target.info.get("dest") is not None:
+                return PC_WARP
+            return PC_AT_TILE
         return {
             "warp": PC_WARP,
             "edge": PC_EDGE,

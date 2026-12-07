@@ -3114,6 +3114,18 @@ class FieldMacros:
 
     def walk_to(self, ctx: StepContext):
         x, y = ctx.args["x"], ctx.args["y"]
+        if ctx.args.get("warp_step") is True:
+            # Destination is the objective's step-warp tile (a cave door): re-plan with
+            # warp_step=True so the walk lands ON the door and the step fires the warp; bind
+            # expect_map so the resulting map change registers as the reach completing
+            # (warp_done), not as field.at_tile failing on an unexpected map switch.
+            def _resolve_step(st, nav):
+                return T.tile_target(st, x, y, warp_step=True)
+
+            return self._run(
+                ctx, _resolve_step,
+                expect_map=(int(ctx.args["dest_group"]), int(ctx.args["dest_number"])),
+            )
         return self._run(ctx, lambda st, nav: T.tile_target(st, x, y), at_tile=(x, y))
 
     @staticmethod

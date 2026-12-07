@@ -727,14 +727,22 @@ def tile_target(
     # regression).  Door tiles are entered by standing south and pressing A, never by
     # walking onto them, so they stay ``"none"`` even as a destination.
     final = "none"
+    step_warp = None
     if warp_step:
-        final = next(
-            (
-                ("step" if (w.trigger or "step") != "door" else "none")
-                for w in state.warps
-                if w.x == x and w.y == y
-            ),
-            "none",
+        step_warp = next((
+            w for w in state.warps
+            if w.x == x and w.y == y and (w.trigger or "step") != "door"
+        ), None)
+        final = "step" if step_warp is not None else "none"
+    info: dict[str, object] = {"x": x, "y": y}
+    if step_warp is not None:
+        # Expose the step warp's destination so the builder can bind the tile reach to
+        # ``field.warp_done``: stepping onto the cave door warps OUT of this map, so the
+        # reach only completes once warp_done verifies arrival in the destination map.
+        info.update(
+            warp_index=step_warp.index,
+            dest=(step_warp.dest_group, step_warp.dest_number),
+            dest_warp=step_warp.dest_warp_id,
         )
     return Target(
         f"tile:{x}:{y}",
@@ -743,7 +751,7 @@ def tile_target(
         f"Walk to a specific spot of this area ({x}, {y})",
         (Approach((x, y), None),),
         at=(x, y),
-        info={"x": x, "y": y},
+        info=info,
     )
 
 
