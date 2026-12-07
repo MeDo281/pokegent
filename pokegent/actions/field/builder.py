@@ -567,11 +567,17 @@ class FieldBuilder:
                 navigation_plan, map_key, resolved
             )
             if nav_tiles:
-                far = nav_tiles[-1]
-                nav_tiles = (far,) if T.plan_target(
-                    nav, search, T.tile_target(state, *far)
-                ) is not None else nav_tiles[:1]
-                tiles = tuple(dict.fromkeys((*tiles, *nav_tiles)))
+                if self._walk_prefix_ends_at_step_warp(navigation_plan, map_key):
+                    # A corridor that ends at a door warp: keep the stepped walk tiles (bounded
+                    # by _in_map_forward_walk_tiles) so the player approaches the door from its
+                    # adjacent tile and the step warp fires from there.  Issue #576.
+                    tiles = tuple(dict.fromkeys((*tiles, *nav_tiles)))
+                else:
+                    far = nav_tiles[-1]
+                    nav_tiles = (far,) if T.plan_target(
+                        nav, search, T.tile_target(state, *far)
+                    ) is not None else nav_tiles[:1]
+                    tiles = tuple(dict.fromkeys((*tiles, *nav_tiles)))
         objective_target = (
             None if resolved is None else resolved.navigation_target or resolved.target
         )
@@ -2373,6 +2379,37 @@ class FieldBuilder:
         # map_key and the destination crossed out above).  Empty when the plan doesn't walk on
         # this map.
         return tuple(out)
+
+    @staticmethod
+    def _walk_prefix_ends_at_step_warp(
+        navigation_plan, map_key: tuple[int, int]
+    ) -> bool:
+        """True when the current-map walk prefix ends at a step-triggered door warp.
+
+        A long corridor that ends in a cave/ladder door (see issue #576: Indigo Plateau
+        E4 Pokemon Center 1F -> PokemonLeague_LoreleisRoom) must be walked to the door's
+        ADJACENT tile, then the player fires the warp from there.  Collapsing the prefix to a
+        single far tile hides the corridor (only the doomed one-shot warp stays) and a long
+        single WALK_TO over many tiles exhausts the bounded executor (frame_limit,
+        map_unchanged).  A border ``connection`` crossing is instead an open-city crossing
+        (issue #56) and keeps the far-tile collapse.
+        """
+        if navigation_plan is None or not navigation_plan.route:
+            return False
+        for edge in navigation_plan.route:
+            src = edge.source
+            if (src.map_group, src.map_number) != map_key:
+                continue
+            if edge.kind in ("walk", "bike", "ledge", "forced"):
+                continue
+            # a door warp leaves THIS map (the step-warp fires into the destination map);
+            # an intra-map warp (source and destination on map_key) is mid-corridor, not a
+            # door, and keeps the far-tile crossing collapse.
+            return edge.kind in ("warp", "fall") and (
+                edge.destination.map_group,
+                edge.destination.map_number,
+            ) != map_key
+        return False
 
     def _planning_caps(self, snapshot) -> frozenset[str]:
         override = getattr(self, "planning_caps", None)
