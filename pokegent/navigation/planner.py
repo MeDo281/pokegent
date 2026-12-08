@@ -615,6 +615,84 @@ class NavigationPlanner:
             explored=explored,
         )
 
+    def plan_to_boulder_push(
+        self,
+        start: NavigationNode,
+        target: NavigationTarget,
+        capabilities: CapabilityState = CapabilityState(),
+        *,
+        live: MapState | None = None,
+        limit: int = 250_000,
+    ) -> NavigationPlan | None:
+        """Prove a boulder_push step toward ``target`` even when the descent is puzzle-gated.
+
+        The available search prunes edges whose capability requirement is unmet, but a
+        boulder_push with a satisfied 'strength' capability is traversable: the edge crosses
+        the flooded chamber so the world search can prove direction, while the blocked warp
+        that follows carries the still-unset ``var:flood`` flag.  In a normal plan() that
+        descent is pruned (live Seafoam B3F -> B4F): the cross-map reserve truncates the
+        available search before the flood-gated warp, so it emits AVAILABLE_SEARCH_TRUNCATED
+        with an empty route and no boulder step.  A blocked search, which keeps unmet edges
+        as cost-penalised crossings, still proves the boulder_push walk.  Return the route
+        up to that first reachable push so the adapter stages it rather than reporting a bare
+        truncation fact (mirrors #577 keeping the walk prefix to a gated door).
+        """
+        work = _objective_work.get()
+        if work is not None:
+            remaining = work[2] - work[0]
+            limit = max(1, min(limit, remaining))
+        tracked_flags = self.graph.stateful_flags_toward(start.map_key, target.map_key)
+        initial_flags = frozenset(flag for flag in tracked_flags if flag in capabilities.flags)
+        start_state = (start, initial_flags)
+        distance: dict[tuple[NavigationNode, frozenset[int]], int] = {start_state: 0}
+        parent: dict[
+            tuple[NavigationNode, frozenset[int]],
+            tuple[tuple[NavigationNode, frozenset[int]], NavigationEdge],
+        ] = {}
+        sequence = count()
+        heap: list[tuple[int, int, int, tuple[NavigationNode, frozenset[int]]]] = [
+            (0, 0, next(sequence), start_state)
+        ]
+        explored = 0
+        while heap:
+            cost, _order, _index, search_state = heapq.heappop(heap)
+            node, stateful_flags = search_state
+            if cost != distance.get(search_state):
+                continue
+            if explored >= limit or not _take_objective_expansion(self.events, "blocked"):
+                return None
+            explored += 1
+            effective = self._capabilities_for_state(capabilities, stateful_flags, tracked_flags)
+            for edge in self.graph.edges_from(
+                node,
+                effective,
+                live=live if node.map_key == start.map_key else None,
+                include_unmet=False,
+            ):
+                if edge.kind == "boulder_push" and not edge.unmet:
+                    route = self._route_stateful(parent, search_state)
+                    if any(row.kind == "boulder_push" for row in route):
+                        # a later push is already staged; the first stand-tile reaches it
+                        continue
+                    route = route + (edge,)
+                    return NavigationPlan(
+                        start,
+                        target,
+                        sum(row.cost for row in route),
+                        route,
+                        unmet=(),
+                        explored=explored,
+                    )
+                new_cost = cost + edge.cost
+                next_flags = self._next_stateful_flags(stateful_flags, edge, tracked_flags)
+                next_state = edge.destination, next_flags
+                if new_cost >= distance.get(next_state, 1 << 60):
+                    continue
+                distance[next_state] = new_cost
+                parent[next_state] = search_state, edge
+                heapq.heappush(heap, (new_cost, next(sequence), 0, next_state))
+        return None
+
     def _search(
         self,
         start: NavigationNode,

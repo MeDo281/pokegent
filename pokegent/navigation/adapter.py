@@ -310,6 +310,18 @@ class NavigationAdapter:
             live=live,
         )
         if frontier is None:
+            # No banner corridor transition names a closed gate (a same-map or puzzle descent
+            # such as Seafoam B3F -> B4F, reached only through the flood-boulder chamber).  A
+            # blocked search may still prove a reachable boulder_push toward the target: keep
+            # that walk+push route so _stage_boulder_action advertises the push instead of a
+            # bare "available route search truncated" fact.
+            boulder = self.planner.plan_to_boulder_push(
+                plan.start, target, capabilities, live=live
+            )
+            if objective_frame_budget_exhausted():
+                return plan
+            if boulder is not None:
+                return boulder
             return plan
         blocked_index = next(
             (index for index, edge in enumerate(frontier.route) if edge.unmet), None
