@@ -7,6 +7,7 @@ three RAM-verified movements using these pinned public archives offline in a fre
 Python environment.
 That gameplay attempt did not invoke the helper's download command below.
 Other operating systems, architectures and minimal Ubuntu images are unverified.
+For macOS, see the unsupported [community notes](macos-native-notes.md).
 
 The [PyPI binding](https://pypi.org/project/mgba/0.10.2/) is an unofficial
 MPL-2.0 package. Its metadata says the upstream Python bindings are deprecated;
