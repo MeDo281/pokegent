@@ -94,6 +94,19 @@ or a request/frame race is refused (HTTP 409/400), and the agent still chooses f
 normally. See [optional visual diagnosis](../visual-diagnosis.md) for the request and response
 schema and the deterministic fallback rules.
 
+## Core field controls
+
+In the field, every frame with a controllable avatar also lists core controls next to the
+planner's options: `ctl:walk:<N|S|W|E>:<1|4>` (stops early when blocked or when the game takes
+over), `ctl:face:<dir>`, `ctl:press:a`, `ctl:press:b`, `ctl:press:start`, and
+`ctl:field_move:<cut|surf|strength|rock_smash|waterfall>` when a party member knows the move
+and the badge is owned. The frame state's `controls` block gives the map, position, facing,
+the predicted outcome of one step in each direction, and nearby warps and objects. Use them to
+explore, talk (face, then A) or enter a door when no planner option fits. Each one is still
+revalidated and verified; for a blocked walk the next frame's feedback `reason` ends in
+`blocked`. To play from the controls alone, set `field.planner: false` in your run config
+([configuration](../configuration.md#core-field-controls-and-the-planner-switch)).
+
 ## OpenAI-compatible System One model
 
 Create a private YAML file with this user configuration, replacing the endpoint
