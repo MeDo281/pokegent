@@ -28,6 +28,7 @@ from pokegent.games.gen3.firered.reader.ui_schemas import (
     MenuEvidence,
     ScriptEvidence,
     TaskEvidence,
+    TaskInfo,
     TextEvidence,
     UiEvidence,
 )
@@ -142,9 +143,65 @@ class _A:
         return frames
 
 
-def _drive(monkeypatch, staged, fallback):
+def _raw(*, pocket=START_POCKET, phase=None, owned=True, quantity=False):
+    """A snapshot the *real* shop classifier reads: RAM facts only, no synthetic markers.
+
+    ``owned`` carries the native ``Task_BagMenu_HandleInput`` that actually consumes bag input;
+    during the pocket-switch animation FireRed swaps that task for the animation function, so
+    the list must not be read as input-ready even though it and the callback are still visible.
+    """
+    snap = _snap(pocket=pocket, tag=f"real-{pocket}-{'owned' if owned else 'animating'}")
+    tasks = []
+    if owned:
+        tasks.append(
+            TaskInfo(
+                slot=7,
+                func=FnRef(ptr=SELL_CALLBACK.ptr, name=M.S.SELL_BAG_TASK, verified=True),
+                priority=0,
+                prev=0,
+                next=0,
+                data=(0,) * 16,
+            )
+        )
+    else:
+        tasks.append(
+            TaskInfo(
+                slot=7,
+                func=FnRef(ptr=0x0809D700, name="Task_BagMenu_SwitchPocket", verified=True),
+                priority=0,
+                prev=0,
+                next=0,
+                data=(0,) * 16,
+            )
+        )
+    if quantity:
+        # The native quantity record: slot 5, data[0] = the list task slot it belongs to,
+        # data[8] = the quantity being edited.
+        tasks.append(
+            TaskInfo(
+                slot=5,
+                func=FnRef(ptr=0x0809D5F4, name=M.S.QUANTITY_TASK, verified=True),
+                priority=0,
+                prev=0,
+                next=0,
+                data=(7, 0, 0, 0, 0, 0, 0, 0, 1) + (0,) * 7,
+            )
+        )
+    snap.ui = snap.ui.__class__(
+        **{
+            **snap.ui.__dict__,
+            "tasks": TaskEvidence(
+                valid=True, confidence=1.0, active=tuple(tasks), signatures=(), count=len(tasks)
+            ),
+        }
+    )
+    return snap
+
+
+def _drive(monkeypatch, staged, fallback, *, real_classifier=False):
     monkeypatch.delenv("FIRERED_ROM_PATH", raising=False)
-    monkeypatch.setattr(M.E, "classify", _classifier())
+    if not real_classifier:
+        monkeypatch.setattr(M.E, "classify", _classifier())
     registries = Registries.new()
     register_all(registries)
     perceiver = _P()
@@ -278,4 +335,104 @@ def test_an_unreadable_bag_during_the_switch_fails_closed(monkeypatch):
 
     assert result.status is ActionStatus.UNCERTAIN, result.status
     assert "unreadable" in result.reason
+    assert "a" not in actor.buttons
+
+
+def test_a_switch_that_completes_on_the_last_wait_frame_is_not_a_timeout(monkeypatch):
+    """The observation produced by the final bounded Advance is judged too.
+
+    The wait is bounded at ``POCKET_SETTLE_FRAMES`` whole frames, so the observation the last
+    of those frames produces is part of the evidence.  A switch that hands the list back on
+    exactly that observation is a settled switch, not a timeout: judging only the observations
+    read *before* each Advance rejects a tap the game did take and strands the sell flow.
+    """
+    before = _snap(tag="before")
+    animating = _snap(pocket=START_POCKET, settled=False, tag="animating")
+    settled = _snap(pocket=TARGET_POCKET, settled=True, tag="settled")
+    quantity = _snap(pocket=TARGET_POCKET, settled=True, tag="quantity", phase="quantity")
+
+    # The tap result plus the frames before the last Advance all still read the old pocket;
+    # the switch completes on the observation produced by the final Advance.
+    result, actor = _drive(
+        monkeypatch,
+        [before] + [animating] * M.POCKET_SETTLE_FRAMES + [settled] * 40,
+        quantity,
+    )
+
+    assert result.status is ActionStatus.APPLIED, result.reason
+    assert _pocket_taps(actor) == ["right"]
+
+
+def test_the_switch_waits_for_the_bag_menu_task_to_own_input_again(monkeypatch):
+    """Real classifier: a readable target pocket is not a settled switch by itself.
+
+    While FireRed's pocket animation runs, ``Task_BagMenu_HandleInput`` is out of the task list
+    and the animation function owns the input topic; the callback and list stay visible and the
+    pocket already reads the target.  Reading the cursor or pressing A there loses the input,
+    so the macro waits for the task to come back and only then navigates.
+    """
+    before = _raw(owned=True)
+    animating = _raw(pocket=TARGET_POCKET, owned=False)
+    restored = _raw(pocket=TARGET_POCKET, owned=True)
+    quantity = _raw(pocket=TARGET_POCKET, owned=True, quantity=True)
+
+    result, actor = _drive(
+        monkeypatch,
+        [before] + [animating] * 6 + [restored] * 12,
+        quantity,
+        real_classifier=True,
+    )
+
+    assert result.status is ActionStatus.APPLIED, result.reason
+    # One pocket press and then the A that opens the quantity input: nothing is pressed while
+    # the animation still owns the list.
+    assert actor.buttons == ["right", "a"], actor.buttons
+
+
+def test_a_real_classifier_dropped_tap_is_re_pressed_once_on_a_settled_list(monkeypatch):
+    before = _raw(owned=True)
+    dropped = _raw(owned=True)
+    landed = _raw(pocket=TARGET_POCKET, owned=True)
+    quantity = _raw(pocket=TARGET_POCKET, owned=True, quantity=True)
+
+    result, actor = _drive(
+        monkeypatch,
+        [before] + [dropped] * 40 + [landed] * 40,
+        quantity,
+        real_classifier=True,
+    )
+
+    assert result.status is ActionStatus.APPLIED, result.reason
+    assert _pocket_taps(actor) == ["right", "right"]
+
+
+def test_a_real_classifier_animation_that_never_returns_the_task_fails_closed(monkeypatch):
+    before = _raw(owned=True)
+    animating = _raw(pocket=TARGET_POCKET, owned=False)
+
+    result, actor = _drive(
+        monkeypatch,
+        [before] + [animating] * 40,
+        animating,
+        real_classifier=True,
+    )
+
+    assert result.status is ActionStatus.UNCERTAIN, result.status
+    assert "settle" in result.reason
+    assert "a" not in actor.buttons
+
+
+def test_a_real_classifier_pocket_that_chains_past_the_target_fails_closed(monkeypatch):
+    before = _raw(owned=True)
+    chained = _raw(pocket=2, owned=False)
+
+    result, actor = _drive(
+        monkeypatch,
+        [before, chained, chained],
+        chained,
+        real_classifier=True,
+    )
+
+    assert result.status is ActionStatus.UNCERTAIN, result.status
+    assert "chained" in result.reason
     assert "a" not in actor.buttons

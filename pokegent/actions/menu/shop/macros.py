@@ -362,6 +362,23 @@ def _pocket_settled(snapshot, expected: int) -> bool:
     return result is not None and result.scene_id == R.SELL_LIST and not result.busy
 
 
+def _pocket_switch_state(snapshot, expected: int, previous: int) -> str:
+    """One observation of an in-flight pocket switch, as the wait needs to read it.
+
+    ``settled`` the switch is over and input is back on the wanted pocket; ``waiting`` the
+    pocket already reads ``expected`` but the switch still owns the menu; ``previous`` nothing
+    has moved yet; ``chained`` it ran past ``expected``; ``unreadable`` the bag is not readable.
+    """
+    current = snapshot.ui.menu.bag if snapshot.ui is not None and snapshot.ui.valid else None
+    if current is None:
+        return "unreadable"
+    if current.pocket == expected:
+        return "settled" if _pocket_settled(snapshot, expected) else "waiting"
+    if current.pocket != previous:
+        return "chained"
+    return "previous"
+
+
 def _sell_item(ctx: StepContext):
     """Move the RAM-owned bag cursor to the requested item and open it."""
     target_pocket = int(ctx.args["pocket_index"])
@@ -385,25 +402,33 @@ def _sell_item(ctx: StepContext):
         for attempt in range(2):
             obs = yield from _press(snapshot, button)
             snapshot = obs.snapshot
+            # The observation the final Advance produces is part of the evidence: a switch that
+            # hands the list back on the last bounded frame settled, it did not time out.
+            state = _pocket_switch_state(snapshot, expected, previous)
             for _ in range(POCKET_SETTLE_FRAMES):
-                current = snapshot.ui.menu.bag if snapshot.ui and snapshot.ui.valid else None
-                if current is None:
-                    raise CursorMismatch("sell bag cursor is unreadable during the pocket switch")
-                if current.pocket == expected:
-                    if _pocket_settled(snapshot, expected):
-                        settled = True
-                        break
-                elif current.pocket != previous:
-                    raise CursorMismatch(
-                        f"sell bag pocket chained to {current.pocket}, expected {expected}"
-                    )
+                if state == "settled":
+                    settled = True
+                    break
+                if state not in ("previous", "waiting"):
+                    break
                 obs = yield Advance(1)
                 snapshot = obs.snapshot
+                state = _pocket_switch_state(snapshot, expected, previous)
+            # The tail of the bounded wait judges its own last observation.
+            if state == "settled":
+                settled = True
             if settled:
                 break
             current = snapshot.ui.menu.bag if snapshot.ui and snapshot.ui.valid else None
+            if state == "chained":
+                raise CursorMismatch(
+                    f"sell bag pocket chained to {None if current is None else current.pocket}, "
+                    f"expected {expected}"
+                )
+            if state == "unreadable":
+                raise CursorMismatch("sell bag cursor is unreadable during the pocket switch")
             seen = None if current is None else current.pocket
-            if attempt == 1 or seen != previous or not _pocket_settled(snapshot, previous):
+            if attempt == 1 or state != "previous" or not _pocket_settled(snapshot, previous):
                 raise CursorMismatch(
                     f"sell bag pocket did not settle on {expected} after the switch (read {seen})"
                 )
