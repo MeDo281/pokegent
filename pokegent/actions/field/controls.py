@@ -386,6 +386,39 @@ def moved_failure(ctx) -> str | None:
     return None
 
 
+def walk_refused(ctx) -> bool:
+    """The walk stopped on the tile it started from and nothing is animating: no input is pending.
+
+    A movement step is caused by the press that was already sent; once the avatar is still and
+    the game is not moving it, the tile cannot change on its own.  A refused live ``ctl:walk:*``
+    spent the whole 120-frame verifier window on a step the map had already declined.  This only
+    *ends the wait* -- the walk is still reported as a failed postcondition, so the counter and
+    the reason are unchanged.
+
+    Absence of movement is only evidence once the press has had its frames: both observations
+    must carry a frame identity, the later one must be at least ``macros.STEP_HOLD +
+    macros.STEP_WAIT`` frames on, the tile transition must have settled and the avatar must be
+    still and unforced.  Anything less can be a step that has simply not started yet, so the
+    predicate fails closed and the verifier keeps waiting.
+    """
+    from pokegent.actions.field.macros import STEP_HOLD, STEP_WAIT
+
+    state = getattr(ctx.after, "map", None)
+    player = getattr(state, "player", None)
+    if state is None or player is None or ctx.scene.scene_id not in _MOVEMENT_SCENES:
+        return False
+    if player.moving or player.forced or getattr(player, "tile_transition_state", None) != 0:
+        return False
+    before_frame = getattr(ctx.before, "emulator_frame", None)
+    after_frame = getattr(ctx.after, "emulator_frame", None)
+    if before_frame is None or after_frame is None:
+        return False  # no frame identity: the elapsed press cannot be established
+    if after_frame - before_frame < STEP_HOLD + STEP_WAIT:
+        return False  # the press has not had its frames yet: a delayed step would still be starting
+    before, after = _key(ctx.before), _key(ctx.after)
+    return before is not None and before == after
+
+
 def pressed(ctx) -> bool:
     before, after = ctx.before.emulator_frame, ctx.after.emulator_frame
     return bool(ctx.after.usable and before is not None and after is not None and after > before)
@@ -407,7 +440,7 @@ def field_move_failure(ctx) -> str | None:
 def verifier_specs() -> list[VerifierSpec]:
     return [
         VerifierSpec(PC_MOVED, moved, max_frames=120, max_wall_s=10.0,
-                     failure_reason=moved_failure),  # fmt: skip
+                     failure_reason=moved_failure, give_up=walk_refused),  # fmt: skip
         VerifierSpec(PC_PRESSED, pressed, max_frames=4, max_wall_s=2.0),
         VerifierSpec(PC_FIELD_MOVE, field_move_done, max_frames=240, max_wall_s=20.0,
                      failure_reason=field_move_failure),  # fmt: skip
