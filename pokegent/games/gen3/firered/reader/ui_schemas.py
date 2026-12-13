@@ -418,3 +418,28 @@ class UiEvidence(_Frozen):
         }
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return "sha256:" + hashlib.sha256(canonical.encode("ascii")).hexdigest()
+
+
+def stale_yes_no_window(ui: UiEvidence) -> bool:
+    """The window pair a closed yes/no box left behind: allocated window, two-entry menu, no box.
+
+    ``gWindows`` allocation outlives the box, and the next menu reuses the slot, so a closed
+    prompt can leave ``sYesNoWindowId`` AND a consistent two-entry ``sMenu`` on that window while
+    the screen shows nothing -- reading that pair as a prompt withholds every walk verb on a blank
+    overworld (live-0769 soft-lock after the nurse goodbye box).  The owner is the fact that
+    separates the two: a field script yes/no is drawn by the field message box, so a
+    read-and-False ``field_message_task`` means no prompt and no menu, whatever the window
+    structures still say.  ``None`` (task name unresolved for the profile) never proves staleness,
+    so a real prompt whose task cannot be resolved still counts.
+    """
+    yn, sm = ui.menu.yes_no, ui.menu.menu
+    return bool(
+        yn is not None
+        and yn.window_in_use
+        and sm is not None
+        and sm.window_in_use
+        and sm.window_id == yn.window_id
+        and sm.min_cursor_pos == 0
+        and sm.max_cursor_pos == 1
+        and ui.text.field_message_task is False
+    )
