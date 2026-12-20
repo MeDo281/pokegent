@@ -149,9 +149,14 @@ _MAP_INFO_SCENERY_ROLES = frozenset(
 
 
 def _tile_facts(tile: Any) -> dict[str, Any]:
-    """A compact, leak-safe summary of one :class:`Tile` for the model."""
+    """A compact, leak-safe summary of one :class:`Tile` for the model.
+
+    Static collision/terrain knowledge only. ``terrain_walkable`` is not a legal
+    movement claim: the executor must never derive the right to step from it
+    (legality depends on elevation/occupancy checks owned by the Navigator).
+    """
     return {
-        "walkable": tile.walkable,
+        "terrain_walkable": tile.walkable,
         "surfable": tile.surfable,
         "terrain": tile.terrain,
         "behavior": tile.behavior_name,
@@ -188,6 +193,10 @@ def map_info_observation(
     for warp in state.warps:
         if len(warps) >= _MAP_INFO_WARP_LIMIT:
             break
+        # Observation scope (#827 review): only warps whose tile is currently
+        # seen/in view are exposed; unseen warps and their destinations stay out.
+        if state.tile(warp.x, warp.y).knowledge != "observed":
+            continue
         dest_name = warp.dest_name if warp.dest_name else (
             f"map {warp.dest_group}/{warp.dest_number}"
         )
@@ -207,24 +216,39 @@ def map_info_observation(
             obj
             for obj in state.objects
             if obj.role not in _MAP_INFO_SCENERY_ROLES
+            and obj.spawned
+            and obj.live is not None
+            and not obj.live.invisible
+            and not obj.live.off_screen
         ),
         key=lambda obj: (abs(obj.x - player.x) + abs(obj.y - player.y), obj.local_id),
     )[:_MAP_INFO_OBJECT_LIMIT]
     if people:
         info["npcs"] = [
-            {"id": obj.local_id, "x": obj.x, "y": obj.y, "role": obj.role}
+            {
+                "id": obj.local_id,
+                "x": obj.x,
+                "y": obj.y,
+                "role": obj.role,
+                "knowledge": obj.knowledge,
+            }
             for obj in people
         ]
     if world_view is not None:
+        visible_balls = {
+            obj.local_id
+            for obj in state.objects
+            if obj.role == "item_ball"
+            and obj.spawned
+            and obj.live is not None
+            and not obj.live.invisible
+            and not obj.live.off_screen
+            and obj.hidden_flag_set is not True
+        }
         item_spots = [
-            {
-                "x": item.x,
-                "y": item.y,
-                "item": item.item_name,
-                "collected": item.collected,
-            }
+            {"x": item.x, "y": item.y, "kind": "item_ball"}
             for item in world_view.items
-            if item.source == "object"
+            if item.source == "object" and item.ref in visible_balls
         ][:_MAP_INFO_ITEM_LIMIT]
         if item_spots:
             info["item_spots"] = item_spots
