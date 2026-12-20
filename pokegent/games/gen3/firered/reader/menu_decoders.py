@@ -46,6 +46,23 @@ START_TARGETS = {
     "EXIT": {"scene": "field.free", "callback": "CB2_Overworld", "family": "field"},
 }
 
+# Inside the Safari Zone the ROM prepends RETIRE to the START menu
+# (src/start_menu.c SetUpStartMenu_SafariZone): the same engine that lists
+# POKEMON at index 1 / BAG at index 2 on a normal field lists POKEMON at 2 and
+# BAG at 3 there.  The menu has no SAVE row and always shows the Pokedex row.
+SAFARI_START_LABELS = ("RETIRE", "POKEDEX", "POKEMON", "BAG", "PLAYER", "OPTIONS", "EXIT")
+START_TARGETS_BY_LABEL = {
+    "RETIRE": {"scene": "field.free", "callback": "CB2_Overworld", "family": "field"},
+    **START_TARGETS,
+    # Safari's PLAYER row is the trainer card screen, same target as PLAYER CARD.
+    "PLAYER": START_TARGETS["PLAYER CARD"],
+}
+SAFARI_COUNT = len(SAFARI_START_LABELS)
+
+# The wanted START roles by stable key.  Both layouts share the same keys so
+# navigation can resolve the live index instead of trusting a fixed position.
+START_ROLE_KEYS = ("start:pokemon", "start:bag")
+
 
 def _bounded_pointer(address: int, size: int) -> bool:
     return any(
@@ -293,17 +310,23 @@ def decode_start_menu(snapshot: StateSnapshot) -> MenuModel | None:
     count = menu.num_items
     if snapshot.flags is None:
         return None
-    labels = START_LABELS if snapshot.flags.is_set(C.FLAG_SYS_POKEDEX_GET) else START_LABELS[1:]
-    if not 0 < count <= len(labels):
+    if snapshot.flags.is_set(C.FLAG_SYS_SAFARI_MODE):
+        labels = SAFARI_START_LABELS
+    else:
+        labels = START_LABELS if snapshot.flags.is_set(C.FLAG_SYS_POKEDEX_GET) else START_LABELS[1:]
+    # The START menu renders the FULL flag-derived row set; a shorter RAM count means a
+    # stale or conflicting read, never a real shortened menu, so fail closed instead of
+    # decoding a wrong layout (keeps selectors from confirming an unverified row).
+    if count != len(labels):
         return None
     entries = tuple(
         MenuEntry(
             stable_key=f"start:{label.lower().replace(' ', '_')}",
             label=label,
             effect=f"open {label}",
-            target_screen=START_TARGETS[label],
+            target_screen=START_TARGETS_BY_LABEL[label],
         )
-        for label in labels[:count]
+        for label in labels
     )
     selected = menu.cursor_pos
     return MenuModel(
