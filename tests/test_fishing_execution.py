@@ -16,7 +16,6 @@ from pokegent.actions.items.options import ItemOptionBuilder
 from pokegent.actions.menu.dialog.detect import build_detectors as dialog_detectors
 from pokegent.errors import ErrorCode
 from pokegent.games.gen3.firered.reader.schemas import BagItem, BagPocket, FlagSet
-from pokegent.games.gen3.firered.rom import constants as C
 from pokegent.games.gen3.firered.reader.ui import UiEvidenceReader
 from pokegent.games.gen3.firered.reader.ui_schemas import (
     MenuEvidence,
@@ -24,6 +23,7 @@ from pokegent.games.gen3.firered.reader.ui_schemas import (
     SMenuInfo,
     StartMenuInfo,
 )
+from pokegent.games.gen3.firered.rom import constants as C
 from pokegent.games.gen3.firered.rom.rom_data import load_profiles
 from pokegent.options.models import DecisionFrame
 from pokegent.pipeline import Observation, Perception, PerceptionKind

@@ -36,7 +36,9 @@ def _ui(*, start_cursor: int, rows: int, task_active: bool = True, bag=None, par
     )
 
 
-def _snap(*, pokedex: bool, start_cursor: int = 0, rows: int = NATIONAL_ROWS, safari: bool = False, **kw):
+def _snap(
+    *, pokedex: bool, start_cursor: int = 0, rows: int = NATIONAL_ROWS, safari: bool = False, **kw
+):
     return NS(
         usable=True,
         state_hash=f"{pokedex}:{start_cursor}:{rows}:{safari}",
@@ -169,7 +171,7 @@ def _drive(gen, field, max_wait=60):
     while True:
         try:
             step = gen.send(sent)
-        except StopIteration as exc:
+        except StopIteration:
             return None, field.taps
         sent = None
         if isinstance(step, Advance):

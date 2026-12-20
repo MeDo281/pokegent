@@ -21,8 +21,8 @@ from pokegent.actions._exec.models import Advance, Interrupt, Tap, WaitUntil
 from pokegent.actions.field import fly
 from pokegent.actions.field.macros import FieldMacros
 from pokegent.games.gen3.firered.reader.schemas import FlagSet
-from pokegent.games.gen3.firered.rom import constants as C
 from pokegent.games.gen3.firered.reader.ui_schemas import UiEvidence
+from pokegent.games.gen3.firered.rom import constants as C
 from pokegent.pipeline import Observation
 from pokegent.state.scenes import SceneResult
 
