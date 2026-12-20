@@ -194,19 +194,18 @@ def map_info_observation(
         if len(warps) >= _MAP_INFO_WARP_LIMIT:
             break
         # Observation scope (#827 review): only warps whose tile is currently
-        # seen/in view are exposed; unseen warps and their destinations stay out.
+        # seen/in view are exposed; unseen warps stay out entirely.
         if state.tile(warp.x, warp.y).knowledge != "observed":
             continue
-        dest_name = warp.dest_name if warp.dest_name else (
-            f"map {warp.dest_group}/{warp.dest_number}"
-        )
+        # Destination knowledge: there is no discovery capability for warp
+        # destinations yet, so a visible entry exposes only its footprint.
+        # dest_name/dest_* and dynamic are ROM-technical fields, never
+        # player-visible knowledge (coach policy 2026-12-20, #690 thread).
         warps.append(
             {
                 "index": warp.index,
                 "x": warp.x,
                 "y": warp.y,
-                "dest": dest_name,
-                "dynamic": warp.dynamic,
             }
         )
     if warps:

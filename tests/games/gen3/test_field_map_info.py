@@ -4,9 +4,10 @@ Uses real :class:`MapState`/:class:`WorldView` objects (not duck-typed mocks) so
 observed/technical knowledge policy, the live-object slots and the item script
 rules from the schema act as the arbiter of what the frame payload may contain.
 
-Scope rules (review acceptance 2026-12-20):
+Scope rules (review acceptance 2026-12-20 + coach observation policy, #690 thread):
 - Warps only when their tile is observed (in view / already seen); unseen warps
-  and their destinations must not appear.
+  must not appear, and a visible entry exposes only its footprint (index/x/y):
+  no destination name, since no destination-discovery capability exists yet.
 - NPCs only when spawned and not invisible/off-screen (``live`` slot present and
   visible); unspawned, off-screen or flag-hidden NPCs must not appear.
 - Item spots only for spawned, visible, uncollected item balls; a visible ball
@@ -250,7 +251,7 @@ def test_blocked_tile_is_static_terrain_fact_not_legal_step():
         assert banned not in text
 
 
-def test_observed_warp_appears_unseen_warp_stays_hidden():
+def test_observed_warp_footprint_only_unseen_warp_stays_hidden():
     player = _player(x=7, y=7)
     state = _state(
         player=player,
@@ -260,9 +261,13 @@ def test_observed_warp_appears_unseen_warp_stays_hidden():
         ),
     )
     info = map_info_observation(state, player, None)
-    assert info["warps"] == [
-        {"index": 0, "x": 8, "y": 7, "dest": "SeafoamIslands_1F", "dynamic": False}
-    ]
+    assert info["warps"] == [{"index": 0, "x": 8, "y": 7}]
+    # A visible entry must not leak ROM-technical destination knowledge.
+    text = json.dumps(info)
+    assert "SeafoamIslands_1F" not in text
+    assert "CinnabarIsland" not in text
+    assert "dest" not in text
+    assert "dynamic" not in text
 
 
 def test_npcs_only_when_spawned_and_visible():
