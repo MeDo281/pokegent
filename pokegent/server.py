@@ -1508,12 +1508,34 @@ class ExternalDecider:
         ):
             raise ValueError("choose requires frame_id and option_id")
         with self._condition:
-            # The admitted intent is replayed before the frame is judged current, for the same
-            # reason as ``press``: an identical retry of queued input is not a new intent.
-            replay = self._admit_one_intent(body, kind="choose", option_id=body["option_id"])
-            if replay is not None:
-                return replay  # idempotent retry: the same intent, no second input
-            if self._frame is None or body["frame_id"] != self._frame["frame_id"]:
+            # One admitted intent per served frame (#690) coexists with first-wins (#664):
+            # an identical retry replays the ack (live or after consumption); a changed
+            # intent conflicts when the frame is gone or the frame is owned by a press;
+            # a different choose on a still-live frame keeps the first-wins error below.
+            accepted = getattr(self, "_accepted_intent", None)
+            frame_gone = self._frame is None or body["frame_id"] != self._frame["frame_id"]
+            if accepted is not None and accepted["frame_id"] == body["frame_id"]:
+                identical = (
+                    accepted["kind"] == "choose"
+                    and accepted["option_id"] == body["option_id"]
+                    and accepted["request"] is None
+                )
+                if identical:
+                    # Idempotent retry of the queued choose (#664) or a post-consumption
+                    # replay (#690): the same ack, never a second admission.
+                    return dict(accepted["ack"])
+                if frame_gone or accepted["kind"] != "choose":
+                    raise IntentRefused(
+                        "an action was already accepted for this frame; one intent per frame"
+                        " is admitted",
+                        {
+                            "frame_id": accepted["frame_id"],
+                            "action": accepted["kind"],
+                            "option_id": accepted["option_id"],
+                        },
+                    )
+                # choose vs a different choose on a live frame: first-wins owns the answer.
+            if frame_gone:
                 raise LookupError("stale frame")
             if self._decision_valid is not None and not self._decision_valid():
                 self._stale_decision = True

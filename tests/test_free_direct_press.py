@@ -582,6 +582,12 @@ def test_an_identical_intent_replay_keeps_the_first_admission(no_sockets):
 
 
 def test_choosing_the_same_option_twice_stays_idempotent(no_sockets):
+    """The queued choose is idempotent; a different live-frame choose keeps #664 first-wins.
+
+    The rejection below is main's first-wins answer for a different choose on the same
+    live frame (#664); the one-intent-per-frame conflict (IntentRefused) is exercised by
+    the press tests, since ``press`` is the intent that shares the admission record.
+    """
     external = server.ExternalDecider()
     thread, _outcome = _start_offer(external, _frame(), wait_timeout=5.0)
     body = external.frame_response(wait_timeout=0.0)[1]
@@ -589,7 +595,7 @@ def test_choosing_the_same_option_twice_stays_idempotent(no_sockets):
 
     first = external.choose(request)
     assert external.choose(request) == first
-    with pytest.raises(ValueError, match="already accepted"):
+    with pytest.raises(LookupError, match="already queued"):
         external.choose({"frame_id": body["frame_id"], "option_id": body["options"][-1]["id"]})
     assert external._choice == first["option_id"]
     thread.join(2)
