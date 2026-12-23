@@ -279,7 +279,7 @@ def test_walk_stops_when_the_game_takes_the_step_input(walk):
         return _field(snap, prevent_step=False)
 
     game = _OwnershipField(_at(_idle(), 20, 30, "E"), on_step=hold_after_two, on_wait=release)
-    result = walk(game, "ctl:walk:E:8")
+    result = walk(game, "ctl:walk:E:4")
     assert result.status is ActionStatus.APPLIED
     assert (game.snap.map.player.x, game.snap.map.player.y) == (22, 30)
     assert game.taps == ["right", "right"]
@@ -300,10 +300,10 @@ def test_walk_stops_on_a_pending_slide(walk):
         return _at(s, 24, 30, "E") if E.input_withheld(s) is not None else s
 
     game = _OwnershipField(snap, on_step=on_step, on_wait=slide)
-    result = walk(game, "ctl:walk:E:8")
+    result = walk(game, "ctl:walk:E:4")
     assert result.status is ActionStatus.APPLIED
     assert pending == [(22, 30)]  # the walk reached the ice, then the slide owned the input
-    assert game.taps == ["right", "right"]  # two presses, never the full eight
+    assert game.taps == ["right", "right"]  # two presses, never the full four
     assert game.taps_while_withheld == 0
     assert E.input_withheld(game.snap) == "forced movement pending"
     for _ in range(HOLD_POLLS + 1):  # the game slides on without input
