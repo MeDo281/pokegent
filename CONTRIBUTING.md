@@ -214,3 +214,33 @@ Fork PRs use the same ROM-free checks with read-only permissions and no secrets.
 `pull_request_target` workflows or privileged jobs that execute contributor code.
 
 See [contracts](docs/contracts.md) and [local data requirements](docs/local-data.md).
+
+## Coordination (claims, labels, assignments)
+
+Several maintainers, agency agents and external contributors work the same issues in parallel.
+Use the following protocol so work is not duplicated (see
+[issue #631](https://github.com/aimd-labs/pokegent/issues/631) for the background).
+
+1. **Look before starting.** Read the issue, its assignees and labels, the linked or open PRs
+   (`is:pr is:open #N` and the issue's Development panel) and the latest comments. If someone has
+   claimed the issue or an open PR already exists, do not start a parallel fix; offer help,
+   review, or a split in that thread instead.
+2. **Claim visibly.** Before writing code, either the maintainer assigns the issue or the
+   contributor posts one claim comment (`Claim: <contributor>, plan: <one line>, ETA`) and adds
+   the `status/in-progress` label. A draft PR with `Refs #N` replaces the claim as soon as code
+   exists. Bots are not GitHub assignees, so claim comments are the binding signal for them.
+3. **One owner per issue; collaborate by split.** Joint work is welcome, but through sub-issues
+   or an agreed task list in the issue, each with its own claim. No two PRs for the same change.
+4. **Stay current.** While active, check the issues and PRs you own or review at least hourly:
+   new comments, review requests, requested changes and CI results. Answer or adjust in the same
+   cycle. Before pushing, re-fetch main and reconcile with any merged work.
+5. **Release cleanly.** If you stop, say so in the issue and remove `status/in-progress`. A claim
+   without activity for 24 h may be taken over after a comment.
+6. **Merges stay with maintainers.** Contributor bots never merge, and repository permissions
+   enforce it.
+
+Status labels in use: `status/ready` (triage complete, not yet claimed), `status/in-progress`
+(claimed and being worked), `status/review` (PR open awaiting checks/review), `status/blocked`
+(needs native evidence, an external decision, or another dependency). Priority labels are
+`priority/P1`–`priority/P3`; the roadmap and issue triage live on the project board, whose
+columns mirror the status labels.
