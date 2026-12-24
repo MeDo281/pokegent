@@ -232,6 +232,15 @@ def boulder_options(
             facts["reason"] = reason
             if waiting and reason in ("no_boulder", "unsolvable"):
                 facts["depends_on"] = waiting
+            # A Strength switch the planner has PROVEN impossible (search exhausted, not merely
+            # bounded) carries the typed recovery reason on its diagnostic: the runtime can bound
+            # the optional goal instead of holding on a plan that can never appear.  This mirrors
+            # the warp-gate demote (``unsolvable_boulder_gate``); ``bound`` is unknown evidence
+            # and never earns the typed verdict.  The fact sits on an already-UNAVAILABLE
+            # diagnostic (the builder keeps it out of the selectable union), so it adds no new
+            # legality and cannot reoffer a blocked action.
+            if goal.kind == "switch" and result.reason == "unsolvable":
+                facts["goal_blocked"] = "unsolvable_boulder_switch"
             if reason in ("unsolvable", "search_bound") and _serves(
                 facts, state, by_id, objective, graph, goal
             ):
