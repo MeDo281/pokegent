@@ -11,6 +11,7 @@ The point of the repro is to distinguish:
   B) true unsolvable -- the boulders really cannot reach the switch in this layout
      (then the fix belongs to bounded optional-goal recovery, the issue's second half).
 """
+
 from pokegent.actions.field.boulders import BoulderWorld, Goal, NoPlan, Plan
 from pokegent.games.gen3.firered.maps.map_behaviors import MB
 from pokegent.games.gen3.firered.maps.map_schema import (
@@ -69,25 +70,60 @@ def _room(*, bottom_wall=False, player=(5, 12)):
     boulders = ((7, 11), (8, 11)) if bottom_wall else ((7, 10), (8, 10))
     return MapState(
         identity=MapIdentity(
-            group=91, number=7, name="TanobyInterlockRepro", layout_id=1,
-            region_section_id=0, map_type=0, map_type_name="cave", weather=0, cave=0,
-            floor_num=0, battle_type=0, music=0, biking_allowed=False,
-            allow_escaping=False, allow_running=True, identity_verified=True,
+            group=91,
+            number=7,
+            name="TanobyInterlockRepro",
+            layout_id=1,
+            region_section_id=0,
+            map_type=0,
+            map_type_name="cave",
+            weather=0,
+            cave=0,
+            floor_num=0,
+            battle_type=0,
+            music=0,
+            biking_allowed=False,
+            allow_escaping=False,
+            allow_running=True,
+            identity_verified=True,
         ),  # fmt: skip
         layout=MapLayoutInfo(
-            width=W, height=H, border_width=1, border_height=1, border=(0,),
-            primary_tileset=0, secondary_tileset=0, layout_ptr=0,
+            width=W,
+            height=H,
+            border_width=1,
+            border_height=1,
+            border=(0,),
+            primary_tileset=0,
+            secondary_tileset=0,
+            layout_ptr=0,
         ),  # fmt: skip
         grid=MapGrid(
-            columns=W + 14, rows=H + 14, blocks=tuple(blocks),
+            columns=W + 14,
+            rows=H + 14,
+            blocks=tuple(blocks),
             attributes=tuple(TILES.items()),
         ),  # fmt: skip
         player=PlayerPlacement(
-            save_x=player[0], save_y=player[1], avatar_x=player[0], avatar_y=player[1],
-            prev_x=player[0], prev_y=player[1], x=player[0], y=player[1],
-            position_consistent=True, facing="N", elevation=3, object_event_id=0,
-            avatar_flags=0, surfing=False, underwater=False, biking=False,
-            controllable_flag=True, forced=False, moving=False, tile_transition_state=0,
+            save_x=player[0],
+            save_y=player[1],
+            avatar_x=player[0],
+            avatar_y=player[1],
+            prev_x=player[0],
+            prev_y=player[1],
+            x=player[0],
+            y=player[1],
+            position_consistent=True,
+            facing="N",
+            elevation=3,
+            object_event_id=0,
+            avatar_flags=0,
+            surfing=False,
+            underwater=False,
+            biking=False,
+            controllable_flag=True,
+            forced=False,
+            moving=False,
+            tile_transition_state=0,
             running_state=0,
         ),  # fmt: skip
         objects=(_object(1, *boulders[0]), _object(2, *boulders[1])),
