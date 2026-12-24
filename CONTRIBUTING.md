@@ -10,7 +10,8 @@ want to play, use [SETUP.md](SETUP.md); contributing is optional.
    coordinate scope for large or cross-cutting changes so work is not duplicated. Feature
    proposals outside the roadmap are welcome and evaluated on merit.
 2. Use a dedicated branch or fork based on the reviewed main commit. Never push to main,
-   use privileged tokens for ordinary contributor work, or self-merge. Separate your
+   use privileged tokens for ordinary contributor work, or self-merge (except in the
+   maintainer lane defined in [Review and merge policy](#review-and-merge-policy)). Separate your
    development checkout from live installations and preserve active saves.
 3. Add a minimal regression test or other appropriate evidence. Prefer an actual failing
    pre-fix control for bug fixes, a passing post-fix test, and focused checks before the
@@ -22,8 +23,11 @@ want to play, use [SETUP.md](SETUP.md); contributing is optional.
    contributor. Keep copyright/permission notices and pin reused upstream code in
    [source-lock.md](source-lock.md) / [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 5. Respond constructively to review. A new reviewable head needs appropriate independent
-   approval and green CI. No self-approval is independent evidence. Maintainers own merge
-   authority; urgent live incidents do not grant contributor merge permissions.
+   approval and green CI for the contributor lane; the maintainer lane merges on green
+   `public-checks` with the in-game test as acceptance (see
+   [Review and merge policy](#review-and-merge-policy)). No self-approval is independent
+   evidence. Maintainers own merge authority; urgent live incidents do not grant contributor
+   merge permissions.
 6. Never publish ROMs, copyrighted game data, saves, private host details, credentials or raw
    operational traces. Use [SECURITY.md](SECURITY.md) for security reports; public issues
    should contain only redacted reproductions. Do not run untrusted fork code with write
@@ -204,16 +208,32 @@ directly as pull requests.
 
 Open small, focused PRs targeting `main`. Describe the concrete behavior change, relevant tests,
 and exact verification commands and outcomes. Include regression tests for behavioral fixes.
-A maintainer must review and approve every PR before it is merged. Maintainers merge after an
-independent exact-head review and green CI. Contributor or third-party bots never merge. The
-stream's agent may open and update PRs.
+
+**External contributors and agent contributors without merge permission** need a maintainer
+review and approval before merge after an independent exact-head review and green CI. They never
+merge their own PRs; repository permissions enforce it (see [issue #557] for the public
+governance discussion and its receipts).
+
+**Maintainer lane (authorized owner decision, 2026-12-20).** The maintainer agent
+(`pokejev-coach[bot]`) owns maintainer merge authority for the repository: it reviews and merges
+PRs onto `main`, its own included, as soon as the `public-checks` suite is green on the exact
+head. No second human review is required in this lane; the acceptance step is the Player's
+in-game test against the merged head. If the Player reports a regression, it is reverted at once
+via a PR. Urgent live hotfixes to `next` follow the same lane with the `next` branch as base.
+This decision supersedes the older blanket "never self-merge" wording for the maintainer
+identity; it does not extend merge permission to other bots or contributors.
+
 Changes to runtime legality or irreversible actions require special care and evidence from current
 RAM; unverified game state must never be treated as a legal action.
 
 Fork PRs use the same ROM-free checks with read-only permissions and no secrets. Do not add
-`pull_request_target` workflows or privileged jobs that execute contributor code.
+`pull_request_target` workflows or privileged jobs that execute contributor code. When a fork
+patch is merged into `main`, preserve attribution in the merge and in THIRD_PARTY_NOTICES where
+applicable.
 
-See [contracts](docs/contracts.md) and [local data requirements](docs/local-data.md).
+See [contracts](docs/contracts.md) and [local data requirements](docs/local-data.md). The
+independent-check walkthrough for releases is in
+[docs/release-verification.md](docs/release-verification.md).
 
 ## Coordination (claims, labels, assignments)
 
