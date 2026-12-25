@@ -241,6 +241,45 @@ def test_controlled_interrupt_without_successor_recovers_from_last_verified_stat
     assert metadata["status"] == "finished"
 
 
+def test_interrupted_run_with_published_successor_promotes_current_state(live):
+    """Issue #936: a controlled interrupt whose run DID publish an accepted final.state
+    must resume from that successor and advance current.state — not fall back to the run's
+    original start pointer, which can be weeks stale after a deploy churn (04.12. live-0560
+    vs 25.12. live-1054). Regression: current.state stayed on the start pointer although the
+    interrupted run was state_ok=True."""
+    home, start = live
+    initial = (home / "initial.state")
+    (home / "runs").mkdir(exist_ok=True)
+    out = home / "runs" / "live-0090"
+    out.mkdir()
+    (out / "final.state").write_text("successor-0090")
+    (out / "summary.json").write_text(json.dumps({
+        "run_id": "live-0090", "exit_code": -15, "stop_reason": "interrupted",
+        "states": {"final": "final.state", "checkpoints": []},
+    }))
+    (home / "live-run.json").write_text(json.dumps({
+        "run_id": "live-0090", "out": str(out), "state": str(initial),
+        "status": "blocked", "verdict": "interrupted", "requested": True, "forced": False,
+        "rc": -15, "state_error": None, "state_path": None,
+    }))
+    child = start([{"summary": {"game_cleared": True}}])
+    assert child.wait(timeout=5) == 0
+    assert len(calls(home)) == 1
+    # Resumed from the run's OWN published successor, not the original start pointer.
+    assert calls(home)[0]["input"] == "successor-0090"
+    # The blocked run's recovery promoted its successor; the new segment then ran to
+    # completion and advanced the pointer once more to ITS successor — the pointer only
+    # ever moves forward, never back to the weeks-stale start (issue #936's damage).
+    exit_record = load(out / "exit.json")
+    assert exit_record["recovered"] is True
+    assert exit_record["state_path"].endswith("final.state")
+    assert str(Path(exit_record["state_path"]).resolve()) == str((out / "final.state").resolve())
+    new_run = load(home / "runs/live-0001/exit.json")
+    assert new_run["state_path"].endswith("final.state")
+    assert (home / "current.state").read_text().strip() == new_run["state_path"]
+    assert load(home / "live-run.json")["status"] == "finished"
+
+
 def test_controlled_interrupt_without_valid_state_stays_fail_closed(live):
     """A controlled-interrupt blocked record with a missing or empty start-state pointer
     must NOT resume: the fail-closed check is preserved when the last verified state is
