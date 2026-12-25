@@ -29,11 +29,25 @@ from pokegent.actions.field import macros as M
 from pokegent.actions.menu.dialog import detect as dialog_detect
 from pokegent.games.gen3.firered.reader.ui_schemas import (
     MultichoiceInfo,
+    PrinterInfo,
     SMenuInfo,
     YesNoInfo,
     stale_yes_no_window,
 )
 from pokegent.state.scenes import SceneResult
+
+
+def _printer(window_id=6, state=1, state_name="wait"):
+    return PrinterInfo(
+        window_id=window_id,
+        state=state,
+        state_name=state_name,
+        waiting_for_button=True,
+        text_speed=1,
+        delay_counter=0,
+        font_id=2,
+        current_char_ptr=0x02001000,
+    )
 
 
 def _yes_no_ui(
@@ -49,7 +63,7 @@ def _yes_no_ui(
     input_ready=None,
     message_task: bool | None = False,
     multichoice=None,
-    locked=False,
+    printers=(),
 ):
     """An overworld frame whose ``sYesNoWindowId`` names ``window_id``."""
     ui = _ui()
@@ -80,10 +94,9 @@ def _yes_no_ui(
         field_prompt_open=(task_active and in_use) if task_active is not None else None,
     )
     menu = ui.menu.model_copy(update={"yes_no": prompt, "menu": smenu, "multichoice": multichoice})
-    text = ui.text.model_copy(update={"field_message_task": message_task})
+    text = ui.text.model_copy(update={"field_message_task": message_task, "printers": printers})
     field = ui.field.model_copy(update={"forced_movement": False})
-    script = ui.script.model_copy(update={"controls_locked": locked})
-    return ui.model_copy(update={"menu": menu, "text": text, "field": field, "script": script})
+    return ui.model_copy(update={"menu": menu, "text": text, "field": field})
 
 
 def _claims(ui):
@@ -131,7 +144,7 @@ def test_recycled_pair_is_stale_and_the_frame_classifies_as_field_free():
 
 def test_drawn_prompt_keeps_the_gate_and_the_field_options_withheld():
     """Negative control: the owner is present, so the same window pair is a real prompt."""
-    ui = _yes_no_ui(task_active=True, input_ready=True, message_task=False, locked=True)
+    ui = _yes_no_ui(task_active=True, input_ready=True, message_task=False)
 
     claims, winner = _claims(ui)
 
@@ -145,7 +158,7 @@ def test_drawn_prompt_keeps_the_gate_and_the_field_options_withheld():
 
 @pytest.mark.parametrize("task_active", [None, True])
 def test_unknown_or_live_task_owner_never_proves_staleness(task_active):
-    ui = _yes_no_ui(task_active=task_active, message_task=False, locked=True)
+    ui = _yes_no_ui(task_active=task_active, message_task=False)
 
     assert stale_yes_no_window(ui) is False
     assert _gate(ui) is False
@@ -156,7 +169,6 @@ def test_another_live_menu_on_the_owner_window_blocks_staleness():
     ui = _yes_no_ui(
         task_active=False,
         message_task=False,
-        locked=True,
         multichoice=MultichoiceInfo(
             task_slot=1,
             window_id=1,
@@ -179,8 +191,35 @@ def test_another_live_menu_on_the_owner_window_blocks_staleness():
         {"max_cursor": 2},  # not the two-entry prompt menu
         {"menu_present": False},  # no sMenu at all
         {"message_task": None},  # box state unknown: never proves staleness
-        {"message_task": True},  # box is drawing the prompt
+        {
+            "message_task": True,
+            "printers": (_printer(window_id=1),),
+        },  # box owns its own window: not stale
     ],
 )
 def test_only_a_matching_pair_with_both_owners_absent_can_be_stale(kwargs):
     assert stale_yes_no_window(_yes_no_ui(task_active=False, **kwargs)) is False
+
+
+def test_warden_box_on_other_window_does_not_own_the_pair_free_field_free():
+    """Warden shape (live-0794/0795): the field box is alive (field_message_task=True) but its
+    printer draws on window 6 while the yes/no pair lives on window 1, task_active False and
+    input_ready None. No printer on the pair's window and no live yes/no task means the pair is
+    a stale leftover slot -- yes_no_window_open must not claim it and the field gate must free
+    the walk verbs instead of withholding them forever.
+    """
+    ui = _yes_no_ui(
+        task_active=False,
+        input_ready=None,
+        message_task=True,
+        printers=(_printer(window_id=6),),
+    )
+
+    claims, winner = _claims(ui)
+
+    assert stale_yes_no_window(ui) is True
+    assert "field.free" in claims
+    assert "dialog.yes_no" not in claims
+    assert winner == "field.free"
+    assert _gate(ui) is True
+    assert "open_start" in _served(ui)

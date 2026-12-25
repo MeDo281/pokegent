@@ -1,8 +1,10 @@
-"""Structures a closed menu left in RAM (#844) must not withhold the field.
+"""The #844 stale generic-window guard: a left-behind sMenu flag must not withhold the field.
 
-Live-0973 wedge: a menu closed but ``menu.menu.window_in_use`` stayed set, so every walk and press
-was withheld on a visibly clean overworld. The field is free when the game says so itself: no
-script runs and ``sLockFieldControls`` is off. Whatever is really open holds that lock.
+Live-0973 wedge: a peripheral flow (Safari START) closed its menu but
+``menu.menu.window_in_use`` stayed set, so every walk/press verb was withheld on a
+visibly clean overworld.  ``stale_generic_window`` only trusts the flag while something
+corroborates a live window and frees the field when the slot is the ONLY evidence of a
+menu, the field is otherwise input-ready, and no live menu can be proven.
 """
 
 from test_field_start_menu_entry import _member
@@ -10,7 +12,10 @@ from test_field_targets_hidden_flags import _state
 from test_probe_primitives import snapshot
 
 from pokegent.actions.field.macros import _free_field_observation
-from pokegent.games.gen3.firered.reader.ui_schemas import UiEvidence
+from pokegent.games.gen3.firered.reader.ui_schemas import (
+    UiEvidence,
+    stale_generic_window,
+)
 from pokegent.pipeline import Observation
 from pokegent.state.scenes import SceneResult
 
@@ -43,8 +48,7 @@ def _fn(name):
 
 
 def _ui(*, menu=None, start=None, party=None, bag=None, list_menu=None,
-        yes_no=None, waiting=False, script=False, locked=False,
-        callback="CB2_Overworld"):
+        yes_no=None, waiting=False, script=False, callback="CB2_Overworld"):
     section = {"valid": True, "confidence": 1}
     return UiEvidence.model_validate(
         {
@@ -54,7 +58,7 @@ def _ui(*, menu=None, start=None, party=None, bag=None, list_menu=None,
             "tasks": {**section, "active": []},
             "text": {**section, "waiting_for_button": waiting},
             "script": {
-                **section, "running": script, "controls_locked": script or locked,
+                **section, "running": script, "controls_locked": script,
             },
             "menu": {
                 **section,
@@ -95,13 +99,15 @@ def _obs(ui):
     )
 
 
-def test_wedged_generic_window_alone_is_free():
+def test_wedged_generic_window_alone_is_stale():
     ui = _ui(menu=GENERIC_WINDOW)
+    assert stale_generic_window(ui)
     assert _free_field_observation(_obs(ui))
 
 
 def test_live_start_menu_task_keeps_the_gate():
     ui = _ui(menu=GENERIC_WINDOW, start=START_MENU_OPEN)
+    assert not stale_generic_window(ui)
     assert not _free_field_observation(_obs(ui))
 
 
@@ -119,20 +125,23 @@ def test_live_party_list_keeps_the_gate():
         "active_hint": True,
         "action_ids": (),
     }
-    assert _free_field_observation(_obs(_ui(menu=GENERIC_WINDOW, party=party)))  # left behind
-    ui = _ui(menu=GENERIC_WINDOW, party=party, locked=True)
+    ui = _ui(menu=GENERIC_WINDOW, party=party)
+    assert not stale_generic_window(ui)
     assert not _free_field_observation(_obs(ui))
 
 
 def test_message_box_waiting_keeps_the_gate():
-    ui = _ui(menu=GENERIC_WINDOW, waiting=True, locked=True)
+    ui = _ui(menu=GENERIC_WINDOW, waiting=True)
+    assert not stale_generic_window(ui)
     assert not _free_field_observation(_obs(ui))
 
 
 def test_script_lock_keeps_the_gate():
     ui = _ui(menu=GENERIC_WINDOW, script=True)
+    assert not stale_generic_window(ui)
     assert not _free_field_observation(_obs(ui))
 
 
-def test_missing_generic_window_is_free():
+def test_missing_generic_window_is_not_stale():
+    assert not stale_generic_window(_ui(menu=None))
     assert _free_field_observation(_obs(_ui(menu=None)))
