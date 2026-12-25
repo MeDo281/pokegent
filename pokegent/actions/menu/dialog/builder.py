@@ -272,7 +272,9 @@ class DialogBuilder:
             if E.yes_no_multichoice(ui, snapshot.rom_profile)
             else "script"
         )
-        if mechanism == "script" and not (E.yes_no_open(ui) or E.yes_no_task_menu_open(ui)):
+        if mechanism == "script" and not (
+            E.yes_no_open(ui) or E.yes_no_task_menu_open(ui) or E.yes_no_window_open(ui)
+        ):
             return self._missing(scene, "no corroborated yes/no prompt")
         sm = ui.menu.menu
         assert sm is not None
@@ -326,12 +328,6 @@ class DialogBuilder:
             no_effect = ("Returns to the replacement question; not offered during recovery."
                          if stopping else "Declines replacement and asks whether to stop learning.")
             yes_facts = {"prompt_kind": "party_learning", "effect_known": True}
-        if ctx.open:  # a person can always give either answer; what it costs is said with it
-            yes_leg = no_leg = Legality.LEGAL
-            if learning_task is not None and stopping:
-                no_effect = "Returns to the question whether to replace a move."
-            elif learning_task is not None:
-                yes_effect = "Opens the known moves; none is lost until one is chosen."
         # Every yes/no adapter option participates in the common affirmative-first
         # ordering contract, including prompts that are not START-menu prompts.
         yes_facts = {**yes_facts, "affirmative": True}

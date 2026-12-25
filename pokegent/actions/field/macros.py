@@ -60,6 +60,11 @@ from pokegent.games.gen3.firered.maps import map_constants as K
 from pokegent.games.gen3.firered.maps.map_behaviors import behavior_info
 from pokegent.games.gen3.firered.maps.map_motion import predict_step, traverse_forced
 from pokegent.games.gen3.firered.maps.map_schema import MapState
+from pokegent.games.gen3.firered.reader.ui_schemas import (
+    stale_generic_window,
+    stale_yes_no_window,
+    yes_no_window_open,
+)
 from pokegent.games.gen3.moves.learn import confirm_learning
 from pokegent.games.gen3.moves.learn import replace_move as forget_move_macro
 from pokegent.pipeline import Observation
@@ -411,7 +416,15 @@ def _tm_done_observation(current, slot: int, move_id: int) -> bool:
                 menu.bag is not None and menu.bag.active_hint is True,
                 menu.party is not None and menu.party.active_hint is True,
                 menu.list_menu is not None and menu.list_menu.window_in_use,
-                menu.menu is not None and menu.menu.window_in_use,
+                # A live (non-stale) menu window holds the field: only a pair positively proven
+                # stale lets the walk verbs through (yes/no and generic leftovers).
+                menu.menu is not None
+                and menu.menu.window_in_use
+                and not stale_yes_no_window(ui)
+                and not stale_generic_window(ui),
+                # A yes/no box is drawn on ``sYesNoWindowId`` (two-entry ``sMenu`` on the named
+                # window): the dialog family claims the prompt, so the field must not walk in it.
+                yes_no_window_open(ui),
             )
         )
     )
@@ -438,6 +451,7 @@ def _free_field_observation(obs) -> bool:
     if ui is None or not ui.valid or ui.main.callback2 is None or ui.menu is None:
         return False
     start = ui.menu.start_menu
+    menu = ui.menu
     return bool(
         obs.scene.scene_id in _MOVEMENT_SCENES
         and not obs.scene.busy
@@ -448,6 +462,22 @@ def _free_field_observation(obs) -> bool:
         # positively observed ready input: preventStep False, no pending forced move (#683)
         and E.input_withheld(snapshot, map_required=False) is None
         and not (start is not None and start.task_active)
+        and not any(
+            (
+                menu.bag is not None and menu.bag.active_hint is True,
+                menu.party is not None and menu.party.active_hint is True,
+                menu.list_menu is not None and menu.list_menu.window_in_use,
+                # A live (non-stale) menu window holds the field: only a pair positively proven
+                # stale lets the walk verbs through (yes/no and generic leftovers).
+                menu.menu is not None
+                and menu.menu.window_in_use
+                and not stale_yes_no_window(ui)
+                and not stale_generic_window(ui),
+                # A yes/no box is drawn on ``sYesNoWindowId`` (two-entry ``sMenu`` on the named
+                # window): the dialog family claims the prompt, so the field must not walk in it.
+                yes_no_window_open(ui),
+            )
+        )
     )
 
 
