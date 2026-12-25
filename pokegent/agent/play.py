@@ -106,7 +106,7 @@ def check_backend() -> None:
             "the emulator binding has no Windows build: run `pokegent play` inside WSL. "
             "`pokegent mcp` and `pokegent step` work from Windows against it."
             if os.name == "nt"
-            else "install it as described in docs/getting-started/native-install.md"
+            else "run `bash tools/install.sh` again; see docs/getting-started/platforms.md"
         )
         raise PlayError(f"the mGBA backend does not load ({type(exc).__name__}: {exc}); {hint}")
 

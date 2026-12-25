@@ -1,37 +1,43 @@
-# Pokegent roadmap
+# Roadmap
 
-One line: `main`. After #899 there is no `next`, no `live`, no integration branch, no backports — every change is a PR to `main` and live moves to a merged commit.
+**The goal:** any agent, with any model, plays Pokémon like a person with the console in hand: one
+command to start, every choice open, no artificial limits.
 
-## Direction
+The order was agreed with Falk on 25 December 2026. There are no dates. An item is done when it has
+happened in the real game.
 
-- The screen decides what is possible: every reachable tile, person, item, menu row and button is a choice.
-- The goal and the route only mark the way — they never remove a choice, and no goal is refused because the planner has no route yet.
-- Facts come from RAM and the ROM; every action is checked before input and verified after.
-- A gap never stops a run; with no typed option the agent gets the screen and the buttons.
+## Now
 
-## Work packages (proposal, not a delivery gate)
+| Step | Done when | Issues |
+|---|---|---|
+| **1. FireRed from the title screen to the credits** | One agent does it in one game on `main`, without help from outside. | [#135](https://github.com/aimd-labs/pokegent/issues/135), [#138](https://github.com/aimd-labs/pokegent/issues/138) |
+| The live game runs on `main` | The live commit is on `main`, and `next` is archived. | [#917](https://github.com/aimd-labs/pokegent/issues/917), [#919](https://github.com/aimd-labs/pokegent/issues/919) |
+| One command on every system | A game was played after `tools/install.sh` on Linux, WSL and macOS. | [#555](https://github.com/aimd-labs/pokegent/issues/555) |
 
-| WP | Priority | Deliverable | Acceptance / dependency |
-|----|----------|-------------|-------------------------|
-| R01 | P0 | Pinned architecture baseline, capability map, registry, gaps | Docs delivered; detailed import/test/assertion inventory separate |
-| R02 | P0 | PokéBot Gen3 source audit | Source commit pinned; mechanics mapped to capability IDs; missing cases/tests |
-| R03 | P0 | Jev/System One research | Legal-choice payloads, battle facts, recovery, end-to-end claims, benchmarks |
-| R04 | P0 | Nous upstream divergence | Reusable MIT code traced; local API/actor/session differences; provenance pins |
-| R05 | P1 | Decompilation/game profile research | Symbol/data extraction, ROM identity/revision; no game datasets shipped |
-| R06 | P1 | Showdown, damage-calc, PKHeX research | Version-aware battle/data contracts; differential tests; license review |
-| R07 | P1 | Knowledge layer | Local-first versioned knowledge; optional external API/MCP; no remote dependence |
-| R08 | P1 | DS automation research | Archived PokéBot NDS, DS emulators, Gen 4/5 state/controls compared; no premature backend |
-| R09 | P0 | Reproducible evaluation | Public synthetic corpus, private native scenario manifest, campaign outcomes for all modes |
-| R10 | P1 | Game plugin and backend contracts | FireRed characterized; minimum seam on second title and alternate backend proven; gates |
-| R11 | P2 | Add-on extension research | Policies use public core capabilities; shiny, Nuzlocke, speedrun, RNG |
-| R12 | P0/P1 | OSS maintenance | Reproducibility, security, contribution ownership, release/compatibility evidence |
+What stops a run comes first, then what a person can do and the agent cannot, then speed, then comfort.
 
-## Delivery and release policy
+## Next
 
-- Small independent changes on disjoint files; each PR has one maintainer review and green exact-head CI before merge.
-- Maintainers own merging; the gameplay/stream agent may open/update PRs but never merges.
-- Release candidates are batched and need one operator canary approval.
-- Release, compatibility and title-support claims are evidence-gated. No calendar date, reliability target, or support promise for other titles.
-- Report support per exact game, region/revision, backend and host — boot, readable state, basic actions, complete story, ordinary postgame mechanics, and repeated reproducible autonomous play are distinct levels.
+| Step | What it is | Start from |
+|---|---|---|
+| **2. Gen 1 (Red and Blue)** | The same way of playing with a second game and the PyBoy emulator. | [#567](https://github.com/aimd-labs/pokegent/issues/567), [Nous pokemon-agent](https://github.com/NousResearch/pokemon-agent), [audit](docs/research/agent-frameworks/nous-upstream.md) |
+| **3. Add-ons, first Nuzlocke** | A small interface for own rules, and Nuzlocke as the first user of it. The rules are the player's choice and never part of the core. | [proposal](docs/architecture/addon-extension-contract.md) |
+| **4. Shiny hunting** | An add-on on the same interface. | [PokéBot Gen3](https://github.com/40Cakes/pokebot-gen3), [comparison](docs/research/game-mechanics/pokebot-gen3.md) |
 
-See docs/working-agreement.md, docs/research/registry.yaml, docs/capabilities/taxonomy.yaml, and existing issues.
+## Later, not decided
+
+Other Gen 3 games, Nintendo DS ([research](docs/research/emulator-backends/nds-automation.md)), speedruns,
+comparing models from the same save. System One, the optional fast decision model, stays an add-on
+([#134](https://github.com/aimd-labs/pokegent/issues/134)).
+
+## Not here
+
+Dashboard, stream, Discord, Twitch and voice. They are projects of their own and
+[read a run](docs/contracts.md#15-watching-a-run-read-only) from outside.
+
+## Open question for Falk
+
+What may the agent know about a map it has not seen yet
+([#690](https://github.com/aimd-labs/pokegent/issues/690))? Until this is decided, nothing changes there.
+
+How we get there is in the [working agreement](docs/working-agreement.md).

@@ -7,7 +7,8 @@ same paths from source A, pinned at `7c8742ba50a7a482e24d69bb1364c49e63c4e453`.
 They retain the MIT notices in LICENSE; live and ROM-name lookup paths are excluded.
 
 mGBA and libmgba are optional external dependencies under MPL-2.0, installed separately.
-No mGBA binary or source is bundled here. Consult the installed mGBA distribution's license
+No mGBA binary is bundled here. `tools/mgba-0.10.5.patch` changes three files of the mGBA 0.10.5 source
+so that its Python binding builds; the patch and its context lines are under MPL-2.0. Consult the installed mGBA distribution's license
 and notices before redistributing it, including in a container or packaged application.
 
 The reader's numeric profiles, struct layouts, protocol constants and text decoder were informed

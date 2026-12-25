@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pokegent"
 version = "0.1.1"
-description = "Gen 3 FireRed agent runtime with RAM-verified actions and optional local addons."
+description = "Let any AI agent play Pokémon FireRed like a person: one command, every choice open, every action verified."
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.11,<3.12"

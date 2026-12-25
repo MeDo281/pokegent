@@ -57,9 +57,9 @@ the change makes unnecessary. It includes a test that fails before and passes af
 | Role | Does | Does not |
 |---|---|---|
 | **Falk** | Decides direction and what the agent may know or do. | |
-| **Coach** | Owns `main` and the live commit, keeps the list of work short, fixes rules, merges on green checks. | Work around a gap by refusing goals; keep a second line. |
+| **Coach** | Owns `main` and the live commit, keeps the list of work short, fixes rules, merges on green checks, its own pull requests included. | Work around a gap by refusing goals; keep a second line. |
 | **Player** | Plays, decides its own goals and moves, reports what a person could do and it could not. | Wait for the planner; merge. |
-| **Independent reviewer** | Finds errors in the change and names the smallest correction. | Ask for parity with another branch, or for tests of cases nobody can reach. |
+| **Independent reviewer** | Finds errors in the change and names the smallest correction, before or after the merge. | Hold back a merge because a formal approval is missing; ask for parity with another branch, or for tests of cases nobody can reach. |
 
 At most three issues are `status/in-progress` at a time. The order is: a run that cannot go on,
 then something a person can do and the agent cannot, then speed, then comfort.

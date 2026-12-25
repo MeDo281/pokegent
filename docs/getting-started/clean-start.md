@@ -15,14 +15,16 @@ helper's download command.
 
 ## Prepare the environment and local data
 
-Complete [native setup](native-install.md) first. Use the same fresh private prefix
-in both guides, replacing the `/absolute/private/` placeholders with your paths.
+Prepare [your system](platforms.md), then install into a fresh private prefix. Replace the
+`/absolute/private/` placeholders with your paths.
 Keep the ROM read-only outside the checkout; do not copy it into generated data.
 Review inherited project/provider environment overrides before starting.
 
 ```sh
 task_prefix=/absolute/private/pokegent-native
+POKEGENT_HOME="$task_prefix" bash tools/install.sh
 . "$task_prefix/venv/bin/activate"
+export LD_LIBRARY_PATH="$task_prefix/native/lib"
 export FIRERED_ROM_PATH=/absolute/private/own-game.gba
 export POKEGENT_LOCAL_DATA_DIR="$task_prefix/local-data"
 export POKEGENT_ROM_DATA_CACHE="$task_prefix/rom-cache"

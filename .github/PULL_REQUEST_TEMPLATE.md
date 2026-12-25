@@ -15,4 +15,4 @@ Do not include ROMs, extracted game data, credentials or private run artifacts.
 
 ## Review
 
-See the [merge policy](https://github.com/aimd-labs/pokegent/blob/main/CONTRIBUTING.md#review-and-merge-policy). Contributor bots never merge.
+See the [merge policy](https://github.com/aimd-labs/pokegent/blob/main/CONTRIBUTING.md#review-and-merge-policy). Contributors never merge; Coach and the maintainers do.
