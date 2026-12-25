@@ -302,7 +302,7 @@ def decode_elevator_menu(
 
 
 def decode_start_menu(snapshot: StateSnapshot) -> MenuModel | None:
-    """Decode the fixed FireRed START labels using the RAM-reported item count."""
+    """Decode the FireRed START rows from their flags and check the RAM-reported count."""
     ui = snapshot.ui
     menu = ui.menu.start_menu if ui and ui.valid else None
     if menu is None or menu.task_active is not True:
@@ -313,7 +313,13 @@ def decode_start_menu(snapshot: StateSnapshot) -> MenuModel | None:
     if snapshot.flags.is_set(C.FLAG_SYS_SAFARI_MODE):
         labels = SAFARI_START_LABELS
     else:
-        labels = START_LABELS if snapshot.flags.is_set(C.FLAG_SYS_POKEDEX_GET) else START_LABELS[1:]
+        pokedex = snapshot.flags.is_set(C.FLAG_SYS_POKEDEX_GET)
+        labels = START_LABELS if pokedex else START_LABELS[1:]
+        # Before the first Pokemon the POKEMON row is missing too (src/start_menu.c
+        # SetUpStartMenu_NormalField). Both its flag and the row count have to say so.
+        if (not pokedex and count == len(labels) - 1
+                and not snapshot.flags.is_set(C.FLAG_SYS_POKEMON_GET)):  # fmt: skip
+            labels = labels[1:]
     # The START menu renders the FULL flag-derived row set; a shorter RAM count means a
     # stale or conflicting read, never a real shortened menu, so fail closed instead of
     # decoding a wrong layout (keeps selectors from confirming an unverified row).
@@ -390,11 +396,11 @@ def decode_storage_menu(snapshot: StateSnapshot, *, operation: int) -> MenuModel
         or storage.cursor_position is None
     ):
         return None
-    if operation == 0 or (operation == 2 and storage.cursor_area == 0):
+    if operation == 0 or (operation in (2, 3) and storage.cursor_area == 0):
         if storage.cursor_area != 0:
             return None
         mons = storage.boxes[storage.current_box]
-        surface = "pc.storage.move" if operation == 2 else "pc.storage.withdraw"
+        surface = "pc.storage.withdraw" if operation == 0 else "pc.storage.move"
         entries = tuple(
             MenuEntry(
                 stable_key=(
@@ -410,16 +416,16 @@ def decode_storage_menu(snapshot: StateSnapshot, *, operation: int) -> MenuModel
             )
             for slot, mon in enumerate(mons)
         )
-    elif operation == 1 or (operation == 2 and storage.cursor_area == 1):
+    elif operation == 1 or (operation in (2, 3) and storage.cursor_area == 1):
         if storage.cursor_area != 1:
             return None
         by_slot = {int(mon.slot): mon for mon in snapshot.party}
-        surface = "pc.storage.move_party" if operation == 2 else "pc.storage.deposit"
+        surface = "pc.storage.deposit" if operation == 1 else "pc.storage.move_party"
         entries = tuple(
             MenuEntry(
                 stable_key=(
                     f"party:{slot}"
-                    if operation == 2
+                    if operation != 1
                     else (
                         f"pokemon:{int(mon.personality)}"
                         if mon is not None
@@ -466,7 +472,12 @@ def decode_party_reorder(
     return model.model_copy(update={"selected_key": selected})
 
 
-FIELD_MOVE_IDS = (148, 15, 19, 70, 57, 249, 127, 100, 91, 208, 135, 230)
+_FIELD_MOVES = {
+    148: "Flash", 15: "Cut", 19: "Fly", 70: "Strength", 57: "Surf", 249: "Rock Smash",
+    127: "Waterfall", 100: "Teleport", 91: "Dig", 208: "Milk Drink", 135: "Soft-Boiled",
+    230: "Sweet Scent",
+}  # fmt: skip
+FIELD_MOVE_IDS = tuple(_FIELD_MOVES)
 # include/constants/party_menu.h defines 18 ordinary cursor options (0..17); the field
 # move option ids therefore begin at 18.  src/data/party_menu.h adds the sFieldMoves index.
 CURSOR_OPTION_FIELD_MOVES = 18
@@ -538,12 +549,12 @@ def decode_party_action(
             if not any(move.move_id == move_id for move in mon.moves):
                 return None
             label = tables.move_name(move_id) if tables else None
-            label = label or f"MOVE_{move_id}"
+            label = label or _FIELD_MOVES.get(move_id) or f"MOVE_{move_id}"
             entries.append(
                 MenuEntry(
                     stable_key=f"party_action:field_move:{move_id}",
                     label=label,
-                    effect=f"use field move {move_id}",
+                    effect=f"use {label} here",
                     target_screen={
                         "scene": "field.free",
                         "callback": "CB2_Overworld",

@@ -68,6 +68,9 @@ the record with the new `frame_id`, objective revision, option hash and remainin
 extending the wait, and a choice posted with the previous token returns HTTP 409. On expiry the
 `decision.agent.expired` event stays keyed to the decision id and reason; it does not restate
 snapshot/objective identity, so use the record on the last served frame for token identity.
+`POST /save` with `{"name": "before brock"}` keeps this moment as a savestate, while a decision is
+open; the decision stays valid. It answers `{"saved": true, "name": ...}`, or 409 while an action runs.
+
 Use `POST /interrupt` to request interruption of an active macro or interruptible wait.
 
 `GET /frame` long-polls for the next frame for up to 30 seconds by default. Clients must set their
@@ -86,7 +89,7 @@ authority; the default response and the option set are unchanged.
 `all_options` becomes `{"id", "label", "cost_steps", "flags"}` instead of `{"id", "criterion"}`,
 and the response adds `detail: "compact"` plus `legend`, one entry per flag that frame actually
 uses (`objective`, `route`, `wild`, `trainer`, `blocked`, `irreversible`, `no_effect`, `visited`,
-`uncertain`, `ko`, `no_damage`). `cost_steps` is the travel/action cost the criterion would print,
+`uncertain`, `ko`). `cost_steps` is the travel/action cost the criterion would print,
 or `null` when the option has none. Option ids are copied verbatim, so `POST /choose` accepts
 exactly the same ids; `filtered_reason` survives on `all_options` rows. Measured through the live
 server on a 41-option field frame, the whole response drops from 10,404 to 5,051 bytes: option rows
@@ -102,6 +105,46 @@ from `step` retain their existing fields and add `waiting_for_objective: true` p
 The endpoint is unauthenticated and intentionally loopback-only. Do not expose
 it directly to a network; use a controlled local agent or an authenticated
 tunnel if needed.
+
+## `/act`: one call per decision
+
+`POST /act` chooses and returns the next decision in the same response. The body is a `/choose`
+body with `Content-Type: application/json`, plus optional fields:
+
+```json
+{"frame_id": "external-42", "option_id": "tile:12:0", "wait": 25, "detail": "agent", "all": false}
+```
+
+`wait` is 0 through 30 seconds (default 30). `detail` defaults to `full`. `all: true` adds the
+extended option list. An optional `model_id` string is accepted as in `/choose`.
+
+An accepted choice returns HTTP 200 with the `/choose` acknowledgement (`accepted`, `frame_id`,
+`option_id`, `status: "queued"`) and `next`. `next` is what `GET /frame` would return: the next
+frame, whose `feedback` holds the verified result, or a status object if no decision opened
+within `wait`. A refused choice returns HTTP 400 or 409 with `accepted: false`, `error` and
+`next`, the frame that is open now. An invalid `wait` or `detail` returns 400 without `next` and
+without choosing.
+
+A frame whose choice is queued is no longer served by `GET /frame`; the call waits for the next
+one.
+
+## `detail=agent`
+
+`detail=agent` is the compact projection (below) for scenes whose name starts with `field.`.
+On every other scene each row also keeps `criterion`. The response has `detail: "agent"` and
+`legend`. The bundled clients (`pokegent mcp`, `pokegent agent`, the built-in player) use it.
+
+## Ids that are not listed
+
+With `field.open: true` ([configuration](configuration.md#open-field)), a frame's state can have
+`also_accepted`: a map from a pattern to what it does and allows. `/choose` and `/act` take an id
+with its blanks filled in, listed or not: `tile:12:7`, `name:ASH`, `quantity:7`. A value the game
+does not allow is refused with the reason, and nothing is pressed.
+
+`tile:x:y` goes to any tile of the current map. `x` and `y` are the map coordinates shown by
+`map_view`, written without leading zeros (0 through 1023). The walk is checked against fresh
+RAM and verified like any option; an unreachable tile shows up as a failed action in the next
+`feedback`. On other frames an unlisted tile id is refused like any unknown id.
 
 ## Planning loop
 
@@ -126,14 +169,14 @@ pokegent step --port 19760 screenshot --out current.png
 ```
 
 This is equivalent to `GET /screenshot`; `?scale=1`, `?scale=2`, `?scale=3`,
-or `?scale=4` selects nearest-neighbour output. Scale 1 is 240x160. Frames
-are captured by the core frame source and requests serve the last completed
-capture, so a screenshot request never pauses emulation. This works with both
-optional addons disabled. No overlay or internal decision data is included.
+or `?scale=4` selects nearest-neighbour output. Scale 1 is 240x160. Every
+request reads the picture between two frames and presses nothing. When the
+emulator does not answer, the reply is `503`, never an older picture.
+No overlay or internal decision data is included.
 
 ### Bound capture evidence (opt-in)
 
-`GET /screenshot` serves the last completed capture, which can be a different instant than the
+`GET /screenshot` serves the picture of this moment, which can be a different instant than the
 decision served by `GET /frame`. `GET /capture` is the additive, opt-in alternative: it reads one
 RAM snapshot and one framebuffer copy at the same emulator read boundary and serves them only when
 the emulator frame and known restore epoch agree with the pending decision's original observation.

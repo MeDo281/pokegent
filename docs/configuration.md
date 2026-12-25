@@ -146,21 +146,46 @@ field:
   planner: false
 ```
 
+## Open field
+
+`field.open` (boolean, default `false`; requires `decider: agent`) gives the agent what a
+person with the pad has. `pokegent play` writes `open: true` into `~/.pokegent/pokegent.yaml`
+when that file is missing.
+
+- Overworld: every target of the map is offered, `tile:x:y` walks to any reachable tile, and
+  the objective and route only mark options.
+- Other settled screens: `key:*` buttons next to the typed options. A is withheld while an
+  irreversible confirmation may be open.
+- Prompts: unknown yes/no and menu entries are offered, and YES to a destructive prompt is a
+  typed option marked `irreversible`.
+
+```yaml
+decider: agent
+field:
+  open: true
+```
+
+See [play.md](play.md#open-mode).
+
 ## Realtime decision idle
 
 ```yaml
 emulator:
+  realtime: false # default; true paces the game at 60 fps, like --realtime
   realtime_idle_while_deciding: false # default; true enables no-input idle during decisions
 runner:
   decision_idle_stale_limit: 3 # positive integer; then decide once with time frozen
 ```
 
-When enabled, the existing single emulator actor runs paced frames while a synchronous decider
+`realtime` is for watching; `--no-realtime` overrides it for one run. The sections `viewer`, `stream` and
+`dashboard` were removed and are refused; [watch a run](contracts.md#15-watching-a-run-read-only)
+through the bridge and the run files instead.
+
+With `realtime_idle_while_deciding`, the existing single emulator actor runs paced frames while a synchronous decider
 (including System One and an escalated external agent) waits. It releases every key first. The
-clock uses the selected viewer/stream/dashboard `fps`, or 60 fps if no addon selected pacing.
-Audio capture and frame readers use the ordinary tick/read paths during these frames. Outside
+clock uses 60 fps. Frame readers use the ordinary read path during these frames. Outside
 provider waits the emulator remains command-driven. Enabling this flag also paces every executor
-command at the selected fps (60 when none was selected); previously unpaced macros and settles
+command at 60 fps; previously unpaced macros and settles
 therefore run in real time. No idle frames are inserted into executor macros, verification, checkpoints, or paused/objective waits.
 
 Every idle frame is checked against the atomic snapshot behind the offered decision. Any

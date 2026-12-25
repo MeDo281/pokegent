@@ -75,6 +75,7 @@ DS_IS_FIRST_TURN = 0x16
 BS_CHOSEN_MOVE_POSITIONS = 0x80
 BS_MOVE_TARGET = 0x0C
 BS_EXP_GETTER_MON_ID = 0x10
+BS_MON_TO_SWITCH_INTO = 0x5C  # u8[4]: party slot chosen to come in, 6 = none
 BS_SAFARI_ROCK_COUNTER = 0x79
 BS_SAFARI_BAIT_COUNTER = 0x7A
 BS_SAFARI_ESCAPE_FACTOR = 0x7B
@@ -135,8 +136,12 @@ STATUS2_CURSED = 1 << 28
 STATUS2_FORESIGHT = 1 << 29
 STATUS2_TORMENT = 1 << 31
 STATUS3_ROOTED = 1 << 10
+STATUS3_LEECHSEED = 1 << 2
+STATUS3_PERISH_SONG = 1 << 5
+STATUS3_YAWN = 3 << 11
+BATTLE_TYPE_GHOST = 1 << 15
 STATUS3_IMPRISONED_OTHERS = 1 << 13
-STATUS3_SEMI_INVULNERABLE = (1 << 6) | (1 << 7) | (1 << 18)
+STATUS3_OUT_OF_REACH = ((1 << 6, "on_air"), (1 << 7, "underground"), (1 << 18, "underwater"))
 
 # gSideStatuses bits (include/constants/battle.h SIDE_STATUS_*). SPIKES and SAFEGUARD are proven by
 # the corpus (the runtime contractsb); REFLECT, LIGHTSCREEN and MIST
@@ -280,6 +285,7 @@ class Battler(_F):
     # B_ACTION_SWITCH, B_ACTION_RUN (stale between turns)
     chosen_action: int = 0
     choiced_move: int = 0  # gBattleStruct->choicedMove[battler] (Choice Band lock)
+    switching_to: int | None = None  # personality of the Pokemon chosen to replace it
 
     @property
     def alive(self) -> bool:
@@ -357,6 +363,18 @@ class EnemyPartyInfo(_F):
     alive: int
 
 
+class NextOpponent(_F):
+    """The trainer's Pokemon that replaces the fainted one, once the game has picked it."""
+
+    species: int
+    level: int
+    hp: int
+    max_hp: int
+    status1: int = 0
+    item: int = 0
+    moves: tuple[int, ...] = ()
+
+
 class OpponentTrainer(_F):
     trainer_id: int | None = None
     class_name: str = "unknown"
@@ -376,6 +394,7 @@ class MoveInfo(_F):
     target: int = 0
     effect: int = 0
     secondary_chance: int = 0
+    description: str = ""  # the game's own text (summary screen)
 
 
 class ItemEffectInfo(_F):
@@ -389,6 +408,7 @@ class ItemEffectInfo(_F):
     #: ``sleep``, ``freeze``, ``paralysis``, ``confusion``, ``infatuation``
     cures: tuple[str, ...] = ()
     heal_pp: bool = False
+    heal_pp_all_moves: bool = False  # else the game asks which move
     #: ``(stat, stages)`` with stat in atk/def/spe/spa/acc
     stat_boost: tuple[tuple[str, int], ...] = ()
     focus_energy: bool = False
@@ -459,6 +479,7 @@ class BattleBlock(_F):
     positions: tuple[int, ...] = ()
     enemy_party: EnemyPartyInfo | None = None
     opponent_trainer: OpponentTrainer | None = None
+    next_opponent: NextOpponent | None = None
     weather: tuple[str, ...] = ()
     #: field conditions of side 0 (player) and side 1 (opponent); None = not read (unknown)
     sides: tuple[SideInfo, SideInfo] | None = None
@@ -485,6 +506,7 @@ class BattleBlock(_F):
     number_of_moves: int = 0  # gNumberOfMovesToChoose (non-empty move slots of the chooser)
     #: gDisplayedStringBattle: the last battle text, exactly as shown to the player
     message: str = ""
+    shown: str = ""  # the page of it that is on the screen
     #: gBattleResults.battleTurnCounter (turns completed in this battle, saturates at 255)
     turn: int = 0
     last_used_item: int = 0  # gLastUsedItem (set when a bag item is chosen)
@@ -585,9 +607,29 @@ def volatile_names(status2: int, status3: int) -> tuple[str, ...]:
             names.append(name)
     if status3 & STATUS3_ROOTED:
         names.append("rooted")
-    if status3 & STATUS3_SEMI_INVULNERABLE:
-        names.append("semi_invulnerable")
+    if status3 & STATUS3_YAWN:
+        names.append("drowsy")
+    if status3 & STATUS3_LEECHSEED:
+        names.append("leech_seeded")
+    if status3 & STATUS3_PERISH_SONG:
+        names.append("perish_song")
+    names += [name for mask, name in STATUS3_OUT_OF_REACH if status3 & mask]
     return tuple(names)
+
+
+#: conditions whose name alone does not say what they do
+_CONDITIONS = {
+    "drowsy": "drowsy (falls asleep at the end of the next turn unless switched out)",
+    "perish_song": "Perish Song (faints when the count ends unless switched out)",
+    "leech_seeded": "Leech Seed (loses HP every turn)",
+    "escape_prevented": "cannot leave",
+    "infatuated": "in love (may not move)",
+    "confusion": "confused",
+}
+
+
+def said(conditions: tuple[str, ...]) -> str:
+    return ", ".join(_CONDITIONS.get(name, name.replace("_", " ")) for name in conditions)
 
 
 def weather_names(word: int) -> tuple[str, ...]:

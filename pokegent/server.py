@@ -8,14 +8,20 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from pokegent.capture_evidence import MATCH, UNAVAILABLE, Evidence, bind_evidence, capture_pair
-from pokegent.dashboard.stream.frames import FrameHub
+from pokegent.capture_evidence import (
+    MATCH,
+    UNAVAILABLE,
+    Evidence,
+    bind_evidence,
+    capture_pair,
+    encode_png,
+)
 from pokegent.options.compact import legend_for, served_compact
 from pokegent.options.diagnostics import served_diagnostics
 from pokegent.options.models import (
@@ -24,11 +30,14 @@ from pokegent.options.models import (
     ChoiceResult,
     DeciderTimeout,
     DecisionFrame,
+    Form,
     RejectedChoiceLimit,
     StaleDecision,
     assert_payload_clean,
+    fill_form,
     sanitize_internal_text,
     to_system_one_payload,
+    unfiltered,
 )
 from pokegent.state.briefing import BRIEFING_MAX_BYTES, build_briefing, trim_briefing
 from pokegent.visual_diagnosis import (
@@ -36,6 +45,8 @@ from pokegent.visual_diagnosis import (
     assess_advisory,
     validate_advisory,
 )
+
+logger = logging.getLogger(__name__)
 
 FILTERED_REASONS = frozenset(
     {
@@ -53,7 +64,10 @@ _SERVED_COMPACT_KEY = "_served_compact"
 #: `/frame?detail=` values. `full` is the default and keeps the payload byte-identical.
 DETAIL_FULL = "full"
 DETAIL_COMPACT = "compact"
-DETAIL_VALUES = (DETAIL_FULL, DETAIL_COMPACT)
+#: Compact rows for walking around, plus the criterion wherever its prose carries the decision
+#: (battle, dialog, menus). This is what the bundled agent clients read.
+DETAIL_AGENT = "agent"
+DETAIL_VALUES = (DETAIL_FULL, DETAIL_COMPACT, DETAIL_AGENT)
 
 #: Server-assigned diagnosis request bound to the pending handoff; private, never served raw.
 _DIAGNOSIS_REQUEST_KEY = "_diagnosis_request"
@@ -317,7 +331,9 @@ def _json_bytes(value: Any) -> bytes:
     return (json.dumps(value, sort_keys=True) + "\n").encode("utf-8")
 
 
-def _serve_compact(result: dict[str, Any], compact: Mapping[str, Any]) -> None:
+def _serve_compact(
+    result: dict[str, Any], compact: Mapping[str, Any], detail: str = DETAIL_COMPACT
+) -> None:
     """Replace a served frame's criterion prose with its compact rows, in place.
 
     Option ids are copied verbatim so ``/choose`` keeps reading the same identity, and the
@@ -325,6 +341,14 @@ def _serve_compact(result: dict[str, Any], compact: Mapping[str, Any]) -> None:
     legend is rebuilt from the rows this response actually serves.
     """
     rows = [dict(item) for item in compact.get("options", ())]
+    criteria: dict[str, Any] = {}
+    if detail == DETAIL_AGENT and not str(result.get("scene") or "").startswith("field."):
+        criteria = {
+            str(item.get("id")): item.get("criterion")
+            for item in (*(result.get("options") or ()), *(result.get("all_options") or ()))
+        }
+        for item in rows:
+            item["criterion"] = criteria.get(item["id"])
     reasons = {
         str(item.get("id")): item.get("filtered_reason")
         for item in result.get("all_options") or ()
@@ -337,9 +361,11 @@ def _serve_compact(result: dict[str, Any], compact: Mapping[str, Any]) -> None:
             {**dict(item), "filtered_reason": reasons.get(str(item.get("id")))}
             for item in compact.get("all_options", ())
         ]
+        for item in all_rows if criteria else ():
+            item["criterion"] = criteria.get(item["id"])
         result["all_options"] = all_rows
     result["legend"] = legend_for([*rows, *all_rows])
-    result["detail"] = DETAIL_COMPACT
+    result["detail"] = detail
 
 
 _DROP_FIELD = object()
@@ -383,6 +409,9 @@ class ExternalDecider:
     external_control = True
     supervisor_control = True
 
+    #: the open frame a new objective was set on: it knows nothing of it yet
+    _planning_on: str | None = None
+
     def __init__(
         self,
         port: int = 19760,
@@ -397,7 +426,8 @@ class ExternalDecider:
         #: Free mode (#690): the agent may also answer ``press(direction, duration)``.
         self.free_actions = free_actions
         self._direct_request: dict[str, Any] | None = None
-        if not 19700 <= port <= 19799:
+        self._forms: tuple[Form, ...] = ()
+        if port and not 19700 <= port <= 19799:  # 0 takes any free port
             raise ValueError("external port must be within 19700-19799")
         if timeout <= 0:
             raise ValueError("external timeout must be > 0")
@@ -430,7 +460,6 @@ class ExternalDecider:
         self._macro_running = False
         self._interruptible_wait = False
         self._sequence = 0
-        self._frames = FrameHub(None)
         self._capture_source: Any = None
         self._capture_identity: dict[str, Any] | None = None
         self._server = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
@@ -441,6 +470,7 @@ class ExternalDecider:
         self._objective_status_cache: dict[str, Any] = {}
         self._objective_status_refreshing = False
         self._pending_frame_refresh: Any = None
+        self._save: Any = None
         self._decision_valid: Any = None
         self._stale_decision = False
         self._choice_rejection: RejectedChoiceLimit | None = None
@@ -549,16 +579,13 @@ class ExternalDecider:
                     if not 1 <= scale <= 4:
                         self._send(400, {"error": "scale must be an integer from 1 to 4"})
                         return
-                    # The agent may arrive after demand-driven capture went idle. Refresh
-                    # through the read-only source so a pending choice sees the current screen.
-                    frame = owner._frames.grab(max_age=0)
-                    if frame is None:
-                        self._send(503, {"error": "no frame yet"})
+                    picture = owner._picture()
+                    if picture is None:
+                        self._send(503, {"error": "the game picture cannot be read now"})
                         return
-                    try:
-                        body = frame.png(scale)
-                    except Exception as exc:  # noqa: BLE001 - isolate encoder failures
-                        self._send(500, {"error": f"could not encode screenshot: {exc}"})
+                    body = encode_png(picture, scale)
+                    if body is None:
+                        self._send(500, {"error": "could not encode screenshot"})
                         return
                     self._write_response(200, body, "image/png")
                     return
@@ -621,7 +648,7 @@ class ExternalDecider:
                         self._send(400, {"error": "wait must be a number between 0 and 30"})
                         return
                     if raw_detail not in DETAIL_VALUES:
-                        self._send(400, {"error": "detail must be 'full' or 'compact'"})
+                        self._send(400, {"error": "detail must be 'full', 'compact' or 'agent'"})
                         return
                     self._send(
                         *owner.frame_response(
@@ -685,6 +712,19 @@ class ExternalDecider:
                         return
                     code, result = owner.diagnose(body)
                     self._send(code, result)
+                    return
+                if self.path in ("/act", "/save"):
+                    if not self._authorized():
+                        return
+                    try:
+                        body = self._read_json_body()
+                    except OverflowError as exc:
+                        self._send(413, {"accepted": False, "error": str(exc)})
+                        return
+                    except Exception as exc:  # malformed framing/JSON must remain JSON
+                        self._send(400, {"accepted": False, "error": str(exc)})
+                        return
+                    self._send(*(owner.act if self.path == "/act" else owner.save)(body))
                     return
                 if self.path == "/objective":
                     if not self._authorized():
@@ -785,6 +825,7 @@ class ExternalDecider:
                 for option_id, criterion in payload["criteria"].items()
             ]
             self._capture_identity = _capture_identity(frame)
+            self._forms = frame.forms
             served_frame = {
                 "frame_id": frame_id,
                 "scene": payload["state"].get("scene"),
@@ -803,17 +844,7 @@ class ExternalDecider:
             if self.free_actions:
                 served_frame["free_actions"] = _FREE_ACTIONS
             if frame.all_options:
-                all_frame = frame.model_copy(
-                    update={
-                        "options": frame.all_chooseable(),
-                        "diagnostics": tuple(
-                            option
-                            for option in frame.diagnostics
-                            if option.id not in frame.all_chooseable_ids()
-                        ),
-                        "all_options": (),
-                    }
-                )
+                all_frame = unfiltered(frame)
                 all_payload = to_system_one_payload(all_frame)
                 assert_payload_clean(all_payload, all_frame)
                 served_frame["all_options"] = [
@@ -949,36 +980,25 @@ class ExternalDecider:
                     # while invoking runner-owned refresh code; a concurrent choice wins.
                     self._condition.release()
                     try:
-                        try:
+                        updated = updated_payload = updated_all_options = None
+                        try:  # a frame that cannot be served leaves the open one as it is
                             updated = refresh(frame)
+                            if updated is not None:
+                                updated_payload = to_system_one_payload(updated)
+                                assert_payload_clean(updated_payload, updated)
+                                if updated.all_options:
+                                    every = to_system_one_payload(unfiltered(updated))
+                                    updated_all_options = [
+                                        {
+                                            "id": option.id,
+                                            "criterion": every["criteria"][option.id],
+                                            "filtered_reason": _filtered_reason(option),
+                                        }
+                                        for option in updated.all_options
+                                    ]
                         except Exception:
-                            updated = None
-                        updated_payload = None
-                        updated_all_options = None
-                        if updated is not None:
-                            updated_payload = to_system_one_payload(updated)
-                            assert_payload_clean(updated_payload, updated)
-                            if updated.all_options:
-                                all_frame = updated.model_copy(
-                                    update={
-                                        "options": updated.all_chooseable(),
-                                        "diagnostics": tuple(
-                                            option
-                                            for option in updated.diagnostics
-                                            if option.id not in updated.all_chooseable_ids()
-                                        ),
-                                        "all_options": (),
-                                    }
-                                )
-                                all_payload = to_system_one_payload(all_frame)
-                                updated_all_options = [
-                                    {
-                                        "id": option.id,
-                                        "criterion": all_payload["criteria"][option.id],
-                                        "filtered_reason": _filtered_reason(option),
-                                    }
-                                    for option in updated.all_options
-                                ]
+                            logger.warning("the open decision was not rebuilt", exc_info=True)
+                            updated = updated_payload = updated_all_options = None
                     finally:
                         self._condition.acquire()
                     still_waiting = (
@@ -990,6 +1010,7 @@ class ExternalDecider:
                     )
                     if still_waiting:
                         frame = updated
+                        self._forms = frame.forms
                         self._sequence += 1
                         self._capture_identity = _capture_identity(frame)
                         self._frame["frame_id"] = f"external-{self._sequence}"
@@ -1070,6 +1091,26 @@ class ExternalDecider:
     def bind_pending_frame(self, refresh: Any) -> None:
         """Bind a same-snapshot frame refresh used while an agent is choosing."""
         self._pending_frame_refresh = refresh
+
+    def bind_save(self, save: Any) -> None:
+        """``save(name)`` writes a named savestate and returns its name, or ``None``."""
+        self._save = save
+
+    def save(self, body: Any) -> tuple[int, dict[str, Any]]:
+        """``POST /save``: keep this moment under a name, while a decision is open."""
+        if self._save is None:
+            return 409, {"saved": False, "error": "this run keeps no savestates"}
+        with self._condition:
+            if not self._frame_open():
+                return 409, {"saved": False, "error": "an action is running; save when a decision "
+                                                      "is open"}
+        try:
+            name = self._save(body.get("name") if isinstance(body, dict) else None)
+        except ValueError as exc:
+            return 400, {"saved": False, "error": str(exc)}
+        if name is None:
+            return 500, {"saved": False, "error": "the savestate could not be written"}
+        return 200, {"saved": True, "name": name}
 
     def bind_decision_valid(self, valid: Any) -> None:
         """Read a latched actor guard; never read the emulator on the HTTP thread."""
@@ -1182,10 +1223,15 @@ class ExternalDecider:
         if not isinstance(body, dict):
             raise ValueError("objective requires one JSON object")
         result = self._objective_store.propose(body)
+        if result.accepted:
+            with self._condition:
+                self._planning_on = (self._frame or {}).get("frame_id")
         return {
             "accepted": result.accepted,
+            **({} if result.accepted else {"reason": result.refusal()}),
             "proposal": result.as_dict(),
-            "active": result.objective.model_dump(mode="json") if result.objective else None,
+            # What is worked towards now: a refused proposal changes nothing.
+            "active": self.objective_response()["active"],
         }
 
     def objective_clear(
@@ -1301,6 +1347,42 @@ class ExternalDecider:
             status = {MATCH: 200, UNAVAILABLE: 503}.get(record["association"], 409)
             return status, record, "application/json"
 
+    def _frame_open(self) -> bool:
+        """Whether a served frame still needs an answer. Caller holds ``self._condition``."""
+        return self._frame is not None and self._choice is None
+
+    def act(self, body: Any) -> tuple[int, dict[str, Any]]:
+        """``POST /act``: submit one choice and return the next decision in the same call.
+
+        The body is a ``/choose`` body plus optional ``wait`` (0-30 s), ``detail`` and ``all``.
+        ``next`` is what ``GET /frame`` would return: the next frame, whose ``feedback`` holds the
+        verified outcome of this choice, or a status object while the action is still running. A
+        refused choice carries the frame that is open now, so a client recovers in one round trip.
+        """
+        if not isinstance(body, dict):
+            return 400, {"accepted": False, "error": "act requires one JSON object"}
+        choice = dict(body)
+        wait = choice.pop("wait", None)
+        detail = choice.pop("detail", DETAIL_FULL)
+        view = {"all_options": choice.pop("all", False) is True, "detail": detail}
+        if isinstance(wait, bool) or not (
+            wait is None or (isinstance(wait, (int, float)) and 0 <= wait <= 30)
+        ):
+            return 400, {"accepted": False, "error": "wait must be a number between 0 and 30"}
+        if detail not in DETAIL_VALUES:
+            return 400, {"accepted": False, "error": f"detail must be one of {DETAIL_VALUES}"}
+        try:
+            ack = self.choose(choice)
+        except IntentRefused as exc:
+            code, refusal = _intent_refused_response(exc)
+        except ValueError as exc:
+            code, refusal = 400, {"accepted": False, "error": str(exc)}
+        except LookupError as exc:
+            code, refusal = 409, {"accepted": False, "error": str(exc.args[0])}
+        else:
+            return 200, {**ack, "next": self.frame_response(wait_timeout=wait, **view)[1]}
+        return code, {**refusal, "next": self.frame_response(wait_timeout=0.0, **view)[1]}
+
     def frame_response(
         self,
         *,
@@ -1318,13 +1400,20 @@ class ExternalDecider:
         with self._condition:
             timeout = self.frame_wait_timeout if wait_timeout is None else wait_timeout
             deadline = time.monotonic() + timeout
-            while self._frame is None and self._status not in {"safe_pause", "stopped"}:
+            # A frame whose choice is queued is already answered: the runner may still need a
+            # moment to pick the choice up, and serving it again would make the client decide
+            # twice. Wait for the next decision instead.
+            while not self._frame_open() and self._status not in {"safe_pause", "stopped"}:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break
                 self._condition.wait(remaining)
-            if self._frame is not None:
+            if self._frame_open():
                 result = dict(self._frame)
+                if self._planning_on is not None and self._planning_on == result.get("frame_id"):
+                    result["objective"] = (
+                        "set; the way there is still being worked out: observe again for it, "
+                        "or act on what you see")
                 diagnostic_rows = result.pop(_SERVED_DIAGNOSTICS_KEY, None)
                 compact_rows = result.pop(_SERVED_COMPACT_KEY, None)
                 if not all_options:
@@ -1333,11 +1422,11 @@ class ExternalDecider:
                     result.setdefault("all_options", [])
                 if diagnostics:
                     result["diagnostics"] = diagnostic_rows or {"total": 0, "items": []}
-                if detail == DETAIL_COMPACT:
-                    _serve_compact(result, compact_rows or {})
+                if detail != DETAIL_FULL:
+                    _serve_compact(result, compact_rows or {}, detail)
                 status_result = (200, result)
             else:
-                status = self._status
+                status = "running" if self._frame is not None else self._status
                 stop_reason = self._stop_reason
                 autoplay = self._autoplay
                 status_result = None
@@ -1546,7 +1635,10 @@ class ExternalDecider:
                 raise ValueError("model_id must be a string")
             allowed = {option["id"] for option in self._frame["options"]}
             allowed.update(option["id"] for option in self._frame.get("all_options", ()))
+            made = None
             if body["option_id"] not in allowed:
+                made = fill_form(self._forms, body["option_id"])
+            if body["option_id"] not in allowed and not getattr(made, "chooseable", False):
                 if body["option_id"] == self._rejected_choice_option:
                     self._rejected_choice_repeats += 1
                 else:
@@ -1560,7 +1652,9 @@ class ExternalDecider:
                         body["option_id"], self._rejected_choice_repeats
                     )
                     self._condition.notify_all()
-                raise ValueError("option_id is not in the current frame")
+                raise ValueError(
+                    made if isinstance(made, str) else "option_id is not in the current frame"
+                )
             # First-wins: an armed rejection or an already-queued legal choice owns this frame.
             # A later submission must not supersede it before the waiter consumes it (#664).
             if self._choice_rejection is not None:
@@ -1773,15 +1867,7 @@ class ExternalDecider:
                     "interrupted": status == "interrupted",
                 }
                 if result.dialog_text:
-                    captured_pages = {
-                        page
-                        for prior in self._actions_since_decision
-                        for page in prior.get("dialog_text", ())
-                    }
-                    dialog_text = [
-                        page for page in result.dialog_text if page not in captured_pages
-                    ]
-                    if dialog_text:
+                    if dialog_text := self._new_pages(result.dialog_text):
                         outcome["dialog_text"] = dialog_text
                 if pending is not None:
                     outcome["why"] = pending["reason"]
@@ -1793,6 +1879,23 @@ class ExternalDecider:
                 self._autoplay_pending = None
                 self._interrupt_requested.clear()
                 self._macro_running = False
+
+    def _new_pages(self, pages: Sequence[str]) -> list[str]:
+        """Drops a page still open from the last action; the same words later are a new message."""
+        told = [page for prior in self._actions_since_decision
+                for page in prior.get("dialog_text", ())]
+        return list(pages[1:] if told and pages[0] == told[-1] else pages)
+
+    def note_text(self, lines: Sequence[str]) -> None:
+        """Text the game showed by itself after the last action's result was recorded."""
+        if not lines:
+            return
+        with self._condition:
+            if not self._actions_since_decision:
+                self._actions_since_decision.append(
+                    {"option_id": "game", "outcome": "applied", "decided_by": "game"})
+            last = self._actions_since_decision[-1]
+            last["dialog_text"] = [*last.get("dialog_text", ()), *lines]
 
     def mark_autoplay(
         self, _frame: DecisionFrame, option_id: str, reason: str, *, decided_by: str = "autoplay"
@@ -1858,22 +1961,28 @@ class ExternalDecider:
             self._condition.notify_all()
         self._server.shutdown()
         self._server.server_close()
-        self._frames.stop()
 
     def attach_screen_source(self, source: Any) -> None:
-        self._frames.attach(source)
-        # The same read-only source backs the optional bound-capture endpoint. Nothing starts
-        # reading until a client asks for evidence.
+        """The read-only emulator view behind ``/screenshot`` and ``/capture``."""
         self._capture_source = source
-        self._frames.touch()
+
+    def _picture(self) -> Any:
+        """The game picture of this moment, or ``None``: an old one would hide a dead emulator."""
+        try:
+            return self._capture_source.read_screen().image
+        except Exception as exc:  # noqa: BLE001 - not attached yet, closed or busy
+            logger.debug("the screen could not be read: %s", type(exc).__name__)
+            return None
 
 
-def request(port: int, path: str, *, body: dict[str, str] | None = None) -> Any:
+def request(
+    port: int, path: str, *, body: dict[str, str] | None = None, timeout: float = 35
+) -> Any:
     data = _json_bytes(body) if body is not None else None
     req = Request(f"http://127.0.0.1:{port}{path}", data=data, method="POST" if data else "GET")
     if data:
         req.add_header("Content-Type", "application/json")
-    with urlopen(req, timeout=35) as response:
+    with urlopen(req, timeout=timeout) as response:
         return json.loads(response.read())
 
 

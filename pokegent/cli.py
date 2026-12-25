@@ -11,8 +11,10 @@ Usage:
                       --max-steps N --out runs/<id>/
                       [--objective FILE] [--objective-plan PLAN.json]
                       [--on-objective-done pause|hold|continue]
-                      [--viewer-port 19700-19799 [--realtime|--no-realtime]
-                       [--viewer-static DIR] [--viewer-public-only]]    (docs/addons.md)
+                      [--realtime]
+    pokegent play --rom ROM [--model M --base-url URL]   (set up, resume and play; docs/play.md)
+    pokegent mcp                                          (bridge as MCP tools for any harness)
+    pokegent agent guide|observe|act|objective|...        (the same tools for a plain shell)
     pokegent scenes [--all] [--markdown|--json]            (scene ownership / coverage table)
     pokegent objective show|validate|write|clear [--file objective.json]
     pokegent status [--live-home DIR]                     (agent bridge status)
@@ -28,12 +30,12 @@ import stat
 import sys
 import time
 import urllib.error
-import urllib.request
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from pokegent.goals import ObjectiveStore, validate
+from pokegent.removed import VIEWER_FLAGS, RemovedFlag
 
 __version__ = "0.1.1"
 
@@ -322,69 +324,53 @@ def _latest_run(home: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     return summary or {}, events
 
 
-def _viewer(port: int, event_limit: int) -> dict[str, Any] | None:
+def _bridge(port: int) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """``/status`` and ``/briefing`` of a running game, or ``None`` when no bridge answers."""
+    from pokegent.server import request
+
     try:
-        url = f"http://127.0.0.1:{port}/ops/telemetry"
-        with urllib.request.urlopen(url, timeout=0.35) as response:
-            value = json.loads(response.read())
-        if not isinstance(value, dict):
-            return None
-        events_url = f"http://127.0.0.1:{port}/ops/events?limit={event_limit}"
-        with urllib.request.urlopen(events_url, timeout=0.35) as response:
-            events = json.loads(response.read())
-        value["events"] = events.get("events", []) if isinstance(events, dict) else []
-        return value
-    except (OSError, ValueError, urllib.error.URLError):
+        status, briefing = (request(port, path, timeout=2) for path in ("/status", "/briefing"))
+    except (OSError, ValueError):
         return None
+    return (status, briefing) if isinstance(status, dict) and isinstance(briefing, dict) else None
 
 
 def status_command(args) -> int:
     home = live_home(args.live_home)
-    telemetry = _viewer(args.viewer_port, args.events)
-    summary, file_events = _latest_run(home)
-    objective = objective_show(objective_path(args.objective, args.live_home))
-    if telemetry is not None:
-        state = telemetry.get("state") or {}
-        run = telemetry.get("run") or {}
-        result = {
-            "source": "viewer",
-            "where": {
-                "map": (state.get("map") or {}).get("name"),
-                "position": state.get("position"),
-            },
-            "party": state.get("party", []),
-            "objective": {**objective, "telemetry": telemetry.get("objectives")},
-            "progress": {"run": run, "objective": telemetry.get("objectives")},
-            "last_decisions": (telemetry.get("pokegent") or {}).get("decisions", [])[
-                -args.events :
-            ],
-            "events": telemetry.get("events", [])[-args.events :],
-            "whiteouts": (telemetry.get("run_stats") or {}).get("blackouts", 0),
-            "attempts": (run.get("counters") or {}).get("iterations", 0),
-        }
-    else:
-        journal = []
-        try:
-            journal = (home / "journal.log").read_text(encoding="utf-8").splitlines()[-200:]
-        except OSError:
-            pass
-        result = {
-            "source": "files",
-            "where": {
-                "state": (
-                    (home / "current.state").read_text(encoding="utf-8").strip()
-                    if (home / "current.state").is_file()
-                    else None
-                )
-            },
-            "party": [],
-            "objective": objective,
-            "progress": {"summary": summary},
-            "last_decisions": [],
-            "events": file_events[-args.events :],
-            "whiteouts": sum("whiteout" in line.lower() for line in journal),
-            "attempts": sum(" start live-" in line for line in journal),
-        }
+    live = _bridge(args.port)
+    summary, events = _latest_run(home)
+    journal = []
+    try:
+        journal = (home / "journal.log").read_text(encoding="utf-8").splitlines()[-200:]
+    except OSError:
+        pass
+    result = {
+        "source": "files",
+        "where": {
+            "state": (
+                (home / "current.state").read_text(encoding="utf-8").strip()
+                if (home / "current.state").is_file()
+                else None
+            )
+        },
+        "party": [],
+        "objective": objective_show(objective_path(args.objective, args.live_home)),
+        "progress": {"summary": summary},
+        "last_decisions": [
+            event for event in events if str(event.get("type")).startswith("decision.")
+        ],
+        "events": events[-args.events :],
+        "whiteouts": sum("whiteout" in line.lower() for line in journal),
+        "attempts": sum(" start live-" in line for line in journal),
+    }
+    if live is not None:
+        status, briefing = live
+        result.update(
+            source="bridge",
+            where={"map": briefing.get("location")},
+            party=briefing.get("team", []),
+            progress={"summary": summary, "run": status},
+        )
     _json(result)
     return 0
 
@@ -554,14 +540,13 @@ def cmd_run(args):
             on_objective_done=args.on_objective_done,
             ignore_objective=args.ignore_objective,
             decision_history=args.decision_history,
-            viewer=_viewer_overrides(args),
-            stream={"port": args.stream_port} if args.stream_port is not None else None,
-            dashboard={"port": args.dashboard_port} if args.dashboard_port is not None else None,
+            realtime=args.realtime,
             external_port=args.external_port,
             external_timeout=args.external_timeout,
             autoplay=args.autoplay,
             external_walk_step_limit=args.external_walk_step_limit,
             new_game=args.new_game,
+            checkpoint_every=args.checkpoint_every,
             state_fallback=not args.no_state_fallback,
             hybrid_escalate_below_confidence=args.hybrid_escalate_below_confidence,
             hybrid_override_window_s=args.hybrid_override_window_s,
@@ -637,18 +622,6 @@ def cmd_run(args):
     sys.exit(report.exit_code)
 
 
-def _viewer_overrides(args):
-    """The ``--viewer-*`` / ``--realtime`` flags the user gave (the rest comes from ``viewer:``)."""
-    given = {
-        "port": args.viewer_port,
-        "public_only": True if args.viewer_public_only else None,
-        "static": args.viewer_static,
-        "realtime": args.realtime,
-        "linger_s": args.viewer_linger,
-    }
-    return {k: v for k, v in given.items() if v is not None}
-
-
 def cmd_scenes(args):
     """Print who detects/builds each catalog scene and the P0 gaps (no emulator needed)."""
     import json
@@ -667,7 +640,16 @@ def cmd_scenes(args):
     sys.exit(1 if report.conflicts else 0)
 
 
+def _speak_utf8():
+    """Windows gives a pipe or a file a code page without "♂": printing a name would end the run."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        change = getattr(stream, "reconfigure", None)
+        if change is not None:
+            change(errors="replace", **({} if stream.isatty() else {"encoding": "utf-8"}))
+
+
 def main(argv=None):
+    _speak_utf8()
     parser = argparse.ArgumentParser(
         prog="pokegent",
         description="Pokemon Agent — AI-powered Pokemon game controller",
@@ -727,6 +709,18 @@ def main(argv=None):
     doctor_p = sub.add_parser("doctor", help="Check static setup prerequisites (JSON)")
     doctor_p.add_argument("--rom", help="Explicit local ROM path; no implicit search")
 
+    from pokegent.agent.play import add_parser as add_play_parser
+
+    add_play_parser(sub)
+    from pokegent.agent.games import add_parsers as add_games_parsers
+
+    add_games_parsers(sub)
+    from pokegent.agent.mcp import add_shell_parser
+
+    add_shell_parser(sub)
+    mcp_p = sub.add_parser("mcp", help="Serve the running game as MCP tools over stdio")
+    mcp_p.add_argument("--port", type=int, default=19760, help="agent bridge port")
+
     # --- run (offline router loop, M2.5) ---
     run_p = sub.add_parser(
         "run",
@@ -742,6 +736,10 @@ def main(argv=None):
     source = run_p.add_mutually_exclusive_group(required=True)
     source.add_argument("--state", help="savestate (*.state), read-only")
     source.add_argument("--new-game", action="store_true", help="cold boot and start a fresh game")
+    run_p.add_argument(
+        "--checkpoint-every", type=int, default=None, metavar="N",
+        help="write a verified savestate checkpoint every N iterations (0: off)",
+    )
     run_p.add_argument(
         "--no-state-fallback", action="store_true",
         help="refuse an invalid requested savestate without trying older checkpoints",
@@ -841,62 +839,16 @@ def main(argv=None):
         help="recent decider choices shown as context (default 3, 0 disables, maximum 8)",
     )
 
-    viewer = run_p.add_argument_group(
-        "viewer",
-        "A read-only HTTP viewer inside the run process (telemetry JSON, game frames, a fallback "
-        "page): docs/addons.md. GET only, loopback-only, ports 19700-19799 only.",
-    )
-    viewer.add_argument(
-        "--viewer-port",
-        type=int,
-        default=None,
-        metavar="PORT",
-        help=(
-            "[deprecated] start the combined viewer; use --stream-port and --dashboard-port "
-            "instead (port must be within 19700-19799). Also pace the emulator at 60 fps "
-            "unless --no-realtime"
-        ),
-    )
-    viewer.add_argument(
-        "--viewer-static",
-        default=None,
-        metavar="DIR",
-        help="serve this directory read-only at /dashboard/. Default: the local dashboard addon; "
-        "'' = serve none",
-    )
-    viewer.add_argument(
-        "--viewer-public-only",
-        action="store_true",
-        help="serve ONLY the public surface; default: both surfaces",
-    )
-    viewer.add_argument(
+    run_p.add_argument(
         "--realtime",
         action=argparse.BooleanOptionalAction,
         default=None,
         help="pace the emulator at ~60 frames per wall second while a command needs frames, so a "
-        "human can follow (same game, only slower). Default: on with --viewer-port, else off",
+        "human can follow (same game, only slower). Default: emulator.realtime of the config, "
+        "else off",
     )
-    viewer.add_argument(
-        "--stream-port",
-        type=int,
-        default=None,
-        metavar="PORT",
-        help="enable the stream addon on loopback (frame.png, frames/audio WebSockets)",
-    )
-    viewer.add_argument(
-        "--dashboard-port",
-        type=int,
-        default=None,
-        metavar="PORT",
-        help="enable the dashboard addon on loopback (operator UI, telemetry, decisions)",
-    )
-    viewer.add_argument(
-        "--viewer-linger",
-        type=float,
-        default=None,
-        metavar="SECONDS",
-        help="keep serving the final state this long after the run ended (default 3)",
-    )
+    for flag in VIEWER_FLAGS:
+        run_p.add_argument(flag, action=RemovedFlag)
 
     # --- external decider helper ---------------------------------------------------------------
     step_p = sub.add_parser("step", help="Read or answer an external decider frame")
@@ -969,7 +921,8 @@ def main(argv=None):
     status_p = sub.add_parser("status", help="Print concise JSON for agent")
     status_p.add_argument("--live-home", default=None)
     status_p.add_argument("--objective", default=None, help="objective file override")
-    status_p.add_argument("--viewer-port", type=int, default=None)
+    status_p.add_argument("--port", type=int, default=19760, help="agent bridge port")
+    status_p.add_argument("--viewer-port", action=RemovedFlag)
     status_p.add_argument("--events", type=int, default=10)
 
     rom_data_p = sub.add_parser("rom-data", help="Build private ROM-derived data")
@@ -1031,6 +984,23 @@ def main(argv=None):
         return run_doctor(args)
     elif args.command == "run":
         cmd_run(args)
+    elif args.command == "play":
+        from pokegent.agent.play import run as run_play
+
+        sys.exit(run_play(args))
+    elif args.command in ("saves", "runs"):
+        from pokegent.agent.games import run_runs, run_saves
+
+        sys.exit((run_saves if args.command == "saves" else run_runs)(args))
+    elif args.command == "agent":
+        from pokegent.agent.mcp import shell
+
+        sys.exit(shell(args))
+    elif args.command == "mcp":
+        from pokegent.agent.client import Bridge
+        from pokegent.agent.mcp import serve
+
+        sys.exit(serve(Bridge(args.port)))
     elif args.command == "step":
         from pokegent.server import request
 
@@ -1119,7 +1089,6 @@ def main(argv=None):
     elif args.command == "objective":
         sys.exit(objective_command(args))
     elif args.command == "status":
-        args.viewer_port = args.viewer_port or int(os.environ.get("PORT", "19750"))
         try:
             sys.exit(status_command(args))
         except ValueError as exc:

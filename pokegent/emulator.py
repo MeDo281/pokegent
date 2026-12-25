@@ -26,7 +26,7 @@ boundaries, an optional absolute-deadline pacing loop that re-anchors instead of
 bursting, a per-command frame watchdog, keys are always released when a command
 ends or dies, ``stop()`` reports whether the thread really exited.
 Not ported: the shared-memory frame ring, the walk macro and the asyncio/HTTP
-helpers (dashboard and policy concerns, not part of the spec contract).
+helpers (policy concerns, not part of the spec contract).
 
 What is new for the spec (4.1, 11.1, 0.2 "one writer"):
 
@@ -35,7 +35,7 @@ What is new for the spec (4.1, 11.1, 0.2 "one writer"):
   time).  ``fps=60`` re-creates the live real-time clock.  Frame budgets and wall
   deadlines are separate things: commands carry a *frame* budget, the caller's
   ``future.result(timeout=...)`` and the ``until`` deadline are *wall* limits.
-* **Paced without idle frames** (``fps=60, idle_frames=False``, the viewer's
+* **Paced without idle frames** (``fps=60, idle_frames=False``, that is
   ``--realtime``): frames still run only while a command needs them, so the game
   advances exactly as in an unpaced run (same frames, same state, replayable); only
   the wall time per frame is stretched to ``1/fps`` so a human can follow.  The
@@ -73,7 +73,7 @@ quiet mGBA logging and the "pygba cache is stale after load_raw_state" lesson
 come from the earlier AIMD Labs runtime (MIT fork of NousResearch/pokemon-agent),
 whose emulator code is Nous Research MIT code with AIMD Labs changes.
 The code here is re-implemented against the
-WP1b contract; the ring-buffer/RGB565 dashboard path and ``write_range`` (spec
+WP1b contract; the ring-buffer/RGB565 picture path and ``write_range`` (spec
 invariant 8: no RAM writes) are deliberately not ported.
 """
 
@@ -112,6 +112,8 @@ from typing import (
     Tuple,
     Union,
 )
+
+from pokegent.fsutil import fsync_dir
 
 try:
     from PIL import Image
@@ -285,11 +287,7 @@ def write_file_atomic(path: Union[str, os.PathLike], data: bytes) -> None:
         # Persist the directory entry as well as the file contents.  Without
         # this, a power loss after replace can resurrect the old name (or no
         # name) even though the state itself was fully written.
-        dir_fd = os.open(str(target.parent), os.O_RDONLY)
-        try:
-            os.fsync(dir_fd)
-        finally:
-            os.close(dir_fd)
+        fsync_dir(target.parent)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -628,6 +626,9 @@ _GBA_KEYINPUT = 0x04000130  # active-low key register (diagnostics)
 _GBA_BLOCK_IDS = (0x02, 0x03, 0x05, 0x06, 0x07, 0x0E)  # EWRAM IWRAM PAL VRAM OAM SRAM
 
 
+_IDLE_LOOP_DETECT = 2  # mGBA's ``enum GBAIdleLoopOptimization``
+
+
 class PyGBAEmulator(Emulator):
     """GBA backend: mGBA 0.10 driven through the ``mgba`` Python bindings.
 
@@ -662,6 +663,7 @@ class PyGBAEmulator(Emulator):
         self._image: Optional[object] = None
         self._rom: bytes = b""
         self._rom_buf: Optional[object] = None  # keeps the cffi view of _rom alive
+        self._gba: Any = None  # mGBA's own ``struct GBA``, for the two speed settings
         self._ffi: Optional[object] = None
         self._blocks: Dict[int, Tuple[object, int]] = {}
         self._key_bits: Dict[str, int] = {}
@@ -670,8 +672,6 @@ class PyGBAEmulator(Emulator):
         self._state_crc_offset: Optional[int] = None
         self._keys_mask = 0
         self._guard = threading.Lock()  # single-writer tripwire
-        self._audio_channels = None
-        self._audio_sink: Optional[Callable[[bytes], None]] = None
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -737,6 +737,10 @@ class PyGBAEmulator(Emulator):
             "l": core.KEY_L,
             "r": core.KEY_R,
         }
+        # The game spends about half of every frame in a loop that waits for the next one. mGBA can
+        # find that loop and sleep through it: same frames, same game state, twice the speed.
+        self._gba = ffi.cast("struct GBA *", core._core.board)
+        self._gba.idleOptimization = _IDLE_LOOP_DETECT
         mem = core.memory.u8._core
         size = ffi.new("size_t *")
         self._blocks = {}
@@ -770,14 +774,12 @@ class PyGBAEmulator(Emulator):
                 ffi.release(core._core)
             except Exception:  # noqa: BLE001 - already released / odd binding version
                 pass
-        self._core = None
+        self._core = self._gba = None
         self._image = None
         self._blocks = {}
         self._rom = b""
         self._rom_buf = None
         self._keys_mask = 0
-        self._audio_channels = None
-        self._audio_sink = None
 
     def _need_core(self):
         core = self._core
@@ -884,51 +886,11 @@ class PyGBAEmulator(Emulator):
 
     def _run(self, frames: int) -> None:
         run_frame = self._need_core().run_frame
-        for _ in range(frames):
+        for left in range(frames, 0, -1):
+            # Nobody can look between the frames of one run, so only its last one is drawn.
+            self._gba.video.frameskipCounter = int(left > 1)
             run_frame()
-            self._drain_audio()
         self.frame_count += frames
-
-    def set_audio_sink(self, sink: Optional[Callable[[bytes], None]]) -> None:
-        """Enable the optional stream sink on the emulator thread.
-
-        mGBA exposes a stereo blip buffer rather than a callback.  It is
-        drained immediately after each frame, then handed to the addon's
-        bounded ring.  No network or unbounded queue is involved here.
-        """
-        self._audio_sink = sink
-        self._audio_channels = None
-        if sink is None:
-            return
-        core = self._need_core()
-        try:
-            from pokegent.dashboard.stream.audio import AUDIO_SAMPLE_RATE
-
-            core.set_audio_buffer_size(4096)
-            channels = core.get_audio_channels()
-            channels.set_rate(AUDIO_SAMPLE_RATE)
-            self._audio_channels = channels
-        except Exception:
-            self._audio_sink = None
-            raise
-
-    def _drain_audio(self) -> None:
-        sink = self._audio_sink
-        channels = self._audio_channels
-        ffi = self._ffi
-        if sink is None or channels is None or ffi is None:
-            return
-        try:
-            available = min(int(channels.available), 2048)
-            if available <= 0:
-                return
-            buffer = ffi.new(f"short[{available * 2}]")
-            count = int(channels.read_into(buffer, available))
-            if count:
-                sink(bytes(ffi.buffer(buffer, count * 2 * 2)))
-        except Exception:
-            # Audio is an optional observer; it must never stop gameplay.
-            self._audio_channels = None
 
     def tick(self, frames: int = 1) -> None:
         self._check_frames(frames, 0)
@@ -1420,7 +1382,7 @@ class EmulatorActor:
         """Idle only during a provider wait; stop at a boundary before revalidation.
 
         The read-only guard runs after EVERY frame, latching even a change that later reverses.
-        Guard failures invalidate the decision without disabling audio/video emulation.
+        Guard failures invalidate the decision without stopping the emulation.
         """
         token = DecisionIdle()
 
@@ -1650,7 +1612,7 @@ class EmulatorActor:
 
     def read_screen(self) -> ScreenRead:
         """The framebuffer plus the frame counter it belongs to, from one step between two
-        frames (the viewer's door: a read, served on the emulator thread like every other)."""
+        frames (a read, served on the emulator thread like every other)."""
         self._check_alive()
 
         def grab(emu: Emulator) -> ScreenRead:
@@ -1690,17 +1652,6 @@ class EmulatorActor:
             # An unsupported or failing backend is unknown evidence, not a failure a caller must
             # retry: the pair is reported as unavailable.
             return None
-
-    def attach_audio_sink(self, sink: Optional[Callable[[bytes], None]]) -> None:
-        """Install an optional non-blocking audio observer on the emu thread."""
-        self._check_alive()
-        setter = getattr(self._backend, "set_audio_sink", None)
-        if not callable(setter):
-            return
-        self._await(
-            self._clock.submit_call(lambda _emu: setter(sink)),
-            self.call_timeout_s,
-        )
 
     @property
     def frames_run(self) -> int:
@@ -1757,7 +1708,7 @@ class EmulatorActor:
     # -- views and lifecycle -----------------------------------------------------
 
     def reader(self) -> "ReadOnlyEmulatorView":
-        """A handle that can look but never touch (for API/dashboard clients)."""
+        """A handle that can look but never touch (for the bridge's picture routes)."""
         return ReadOnlyEmulatorView(self)
 
     def close(self, timeout: float = 5.0) -> bool:
@@ -1888,6 +1839,10 @@ class _Command:
             self.budget = max_frames + 120
         else:
             self.budget = 0
+
+
+#: An unpaced clock runs at most this many frames in one go, so that reads and stops stay prompt.
+MAX_BATCH = 16
 
 
 class EmuClock:
@@ -2116,19 +2071,29 @@ class EmuClock:
             else:
                 self._sleep(0)
 
+    def _batch(self) -> int:
+        """Frames until somebody may look: the next check or release, a read, a paced frame."""
+        cmd = self._active
+        if cmd is None or self.fps is not None or self._decision_idle is not None or self._reads:
+            return 1
+        frames = cmd.remaining
+        if cmd.kind == "until":
+            frames = min(frames, cmd.check_every - cmd.since_check)
+        return max(1, min(frames, cmd.budget - cmd.ran, MAX_BATCH))
+
     def _frame(self) -> None:
-        t0 = self._timer()
-        self._emu.tick(1)
-        self.ticks += 1
-        self._frame_ms.append((self._timer() - t0) * 1000.0)
+        t0, frames = self._timer(), self._batch()
+        self._emu.tick(frames)
+        self.ticks += frames
+        self._frame_ms.append((self._timer() - t0) * 1000.0 / frames)
         if self._decision_idle is not None:
             guard_start = self._timer()
             self._decision_idle(self._emu)
             self._decision_guard_ms.append((self._timer() - guard_start) * 1000.0)
         cmd = self._active
         if cmd is not None:
-            cmd.ran += 1
-            self._end_frame(cmd)
+            cmd.ran += frames
+            self._end_frame(cmd, frames)
 
     # -- calls ----------------------------------------------------------------
 
@@ -2218,13 +2183,13 @@ class EmuClock:
     def _finish_until(self, cmd: _Command, value: Any, reason: str) -> None:
         self._finish(cmd, result=UntilOutcome(reason == "satisfied", value, cmd.ran, reason))
 
-    def _end_frame(self, cmd: _Command) -> None:
+    def _end_frame(self, cmd: _Command, frames: int) -> None:
         if cmd.phase == "done":
             return
         try:
             if cmd.kind == "until":
-                cmd.remaining -= 1
-                cmd.since_check += 1
+                cmd.remaining -= frames
+                cmd.since_check += frames
                 if cmd.since_check >= cmd.check_every or cmd.remaining <= 0:
                     cmd.since_check = 0
                     if self._check_until(cmd):
@@ -2232,7 +2197,7 @@ class EmuClock:
                 if cmd.remaining <= 0:
                     self._finish_until(cmd, None, "frame_limit")
                 return
-            cmd.remaining -= 1
+            cmd.remaining -= frames
             if cmd.remaining > 0:
                 return
             if cmd.phase == "hold":

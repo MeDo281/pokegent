@@ -58,6 +58,10 @@ def _name(catalog: ItemCatalog, mon: Any) -> str:
     return nickname or catalog.tables.species_name(mon.species).title()
 
 
+def _species(catalog: ItemCatalog, mon: Any) -> str:
+    return catalog.tables.species_name(mon.species).title()
+
+
 def _statuses(value: int) -> set[str]:
     return {name for mask, name in _STATUS_BITS if value & mask}
 
@@ -282,6 +286,7 @@ class ItemOptionBuilder:
             )
         )
         replacements = (None,) if free is not None else tuple(candidates)
+        learned = self.catalog.tables.move_text(record.move_id)
         verdicts: list[ItemVerdict] = []
         for replacement in replacements:
             old_power = (
@@ -309,9 +314,10 @@ class ItemOptionBuilder:
                 "hm_moves_cannot_be_forgotten": True,
                 "learned_move_is_hm": record.item_id >= 339,
                 "outcome": (
-                    f"learns {new_move.name.title()} in an empty move slot"
+                    f"learns {learned} in an empty move slot"
                     if replacement is None
-                    else f"learns {new_move.name.title()} and forgets {forget_name}"
+                    else f"learns {learned} and forgets "
+                    + self.catalog.tables.move_text(int(replacement["move_id"]))
                 ),
                 "irreversible": True,
             }
@@ -446,15 +452,7 @@ class ItemOptionBuilder:
                 "outcome": f"restores {restored} PP to {facts['move_name']}",
             }
         )
-        # The party-to-move submenu has no stable adapter contract yet. Keep the ROM-derived
-        # target visible in diagnostics instead of offering an executor that could hang there.
-        # TODO(item-domain): switch this verdict to LEGAL with the generic move-slot menu adapter.
-        return ItemVerdict(
-            Legality.UNSUPPORTED,
-            "move-slot item execution is not switched over yet",
-            facts,
-            slot,
-        )
+        return ItemVerdict(Legality.LEGAL, facts=facts, move_slot=slot)
 
     def _stat_boost(self, record: ItemRecord, mon: Any, facts: dict[str, Any]) -> ItemVerdict:
         effect = record.data.effect
@@ -612,6 +610,7 @@ class ItemOptionBuilder:
         facts["would_have_effect"] = verdict.chooseable
         if mon is not None:
             facts["target_name"] = _name(self.catalog, mon)
+            facts["target_species"] = _species(self.catalog, mon)
         if verdict.reason:
             facts["reason"] = verdict.reason
             facts["prerequisites"] = verdict.reason

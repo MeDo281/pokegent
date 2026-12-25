@@ -6,7 +6,6 @@ Configuration is declarative environment data; see docs/live-supervisor.md.
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import math
 import os
@@ -23,7 +22,9 @@ from pathlib import Path
 from typing import Any
 
 from pokegent.events import EventType, read_events
+from pokegent.fsutil import lock_file
 from pokegent.live import payload, read_json, successor_state, verdict
+from pokegent.removed import VIEWER
 
 
 def atomic_write(path: Path, content: str) -> None:
@@ -56,7 +57,6 @@ class Settings:
     decider: str = "system1"
     on_objective_done: str = "continue"
     max_steps: int = 3000
-    port: int | None = None
     plan: Path | None = None
     allow_remote: bool = False
     allow_checkpoint: bool = False
@@ -88,9 +88,8 @@ class Settings:
         if not os.environ.get("LIVE_HOME"):
             raise ValueError("LIVE_HOME is required")
         home = Path(os.environ["LIVE_HOME"]).expanduser().resolve()
-        port = number("PORT", 0, int)
-        if port and not 19700 <= port <= 19799:
-            raise ValueError("PORT must be 0 (disabled) or 19700-19799")
+        if os.environ.get("PORT", "") not in ("", "0"):
+            raise ValueError(f"PORT: {VIEWER}")
         decider = os.environ.get("DECIDER", "system1")
         if decider not in {"agent", "system1", "hybrid", "first", "forced", "external"}:
             raise ValueError("invalid DECIDER")
@@ -106,7 +105,6 @@ class Settings:
             decider=decider,
             on_objective_done=on_objective_done,
             max_steps=number("MAX_STEPS", 3000, int, 1),
-            port=port or None,
             plan=Path(os.environ["OBJECTIVE_PLAN"]).resolve()
             if os.environ.get("OBJECTIVE_PLAN") else None,
             allow_remote=boolean("ALLOW_REMOTE"),
@@ -278,8 +276,6 @@ class Supervisor:
             "--decider", s.decider, "--max-steps", str(s.max_steps),
             "--run-id", run_id, "--out", str(out),
         ]
-        if s.port:
-            args += ["--viewer-port", str(s.port)]
         if s.allow_remote:
             args.append("--allow-remote")
         if s.plan:
@@ -549,7 +545,7 @@ class Supervisor:
         """Write the incident only while holding the lifecycle lock (skipped if held elsewhere)."""
         with suppress(ValueError, OSError), (self.home / "live.lock").open("a") as lock:
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock_file(lock, blocking=False)
             except BlockingIOError:
                 return
             self.incident(reason, exit_code)
@@ -572,7 +568,7 @@ class Supervisor:
         # Do not unlink this file: replacing it would allow two independent flock inodes.
         with (self.home / "live.lock").open("a") as lock:
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock_file(lock, blocking=False)
             except BlockingIOError as exc:
                 raise ValueError("live lifecycle lock is held") from exc
             if self.stop_requested():
