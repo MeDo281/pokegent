@@ -378,7 +378,18 @@ class Route:
             return replace(self._plan, start=rest[0].source, route=rest,
                            cost=sum(edge.cost for edge in rest))  # fmt: skip
         # No budget: a search that gives up half way sends the player in circles, and it runs once.
-        to_grass = resolved.target.species is not None and map_key in resolved.navigation_map_keys
+        # A species goal plans to its wild maps; a count/hunt-all goal standing on its target map
+        # (issue #901: a sealed Safari Zone has no reachable exit) must still route to a wild tile
+        # inside the zone instead of serving a cost-0 empty plan the agent then bashes borders on.
+        to_grass = (
+            resolved.target.species is not None
+            and map_key in resolved.navigation_map_keys
+        ) or (
+            getattr(resolved.objective, "kind", None) in {"dex", "collect"}
+            and resolved.target.species is None
+            and resolved.target.map_key is not None
+            and map_key == resolved.target.map_key
+        )
         search = navigation.plan_to_grass if to_grass else navigation.plan
         navigation.graph.hopeless = frozenset()
         navigation.graph.teachable = missing = teachable(facts)
