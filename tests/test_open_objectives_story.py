@@ -321,6 +321,83 @@ def test_somebody_who_is_not_there_yet_is_brought_first(monkeypatch):
     assert story.appears(goal.target, facts()) is None  # he is there
 
 
+def test_a_count_goal_standing_on_its_sealed_target_map_walks_to_grass(monkeypatch):
+    """#901: a dex count objective already on the target Safari map must plan to a
+    wild tile inside the zone, not serve a cost-0 empty route (which made the
+    agent bash the map border and raise NO_PROGRESS_REPEAT)."""
+    monkeypatch.setattr("pokegent.navigation.capabilities.from_snapshot",
+                        lambda _snap: facts(flags=[HIDES]))
+    story = Told(room(TOWN), room(HOUSE))
+    monkeypatch.setattr(story, "errand", lambda deed, _goal: deed)
+    grass_calls, plain_calls = [], []
+    step = NavigationEdge("step", NavigationNode(*TOWN, 3, 2), NavigationNode(*TOWN, 3, 1),
+                          "walk", 1)  # fmt: skip
+    people = SimpleNamespace(
+        graph=SimpleNamespace(story=story, asked=lambda: frozenset(),
+                              hopeless=frozenset()),
+        plan_to_grass=lambda _snap, goal: grass_calls.append(goal) or plan(step),
+        plan=lambda _snap, goal: plain_calls.append(goal) or plan(step),
+        _plan_cache={})
+    goal = SimpleNamespace(
+        objective=SimpleNamespace(objective_id="goal", revision=1, kind="dex"),
+        navigation_target=None, navigation_map_keys=frozenset(),
+        target=SimpleNamespace(species=None, map_key=TOWN, npc=None))  # fmt: skip
+    route = open_field.Route()
+    route.plan(SimpleNamespace(among_people=people), snapshot(), goal, 0)
+    assert grass_calls and not plain_calls
+    assert grass_calls[0] is goal
+
+
+def test_a_count_goal_on_another_map_still_uses_the_plain_plan(monkeypatch):
+    """Standing outside the hunt map, the map-level route is the right next step."""
+    monkeypatch.setattr("pokegent.navigation.capabilities.from_snapshot",
+                        lambda _snap: facts(flags=[HIDES]))
+    story = Told(room(TOWN), room(HOUSE))
+    monkeypatch.setattr(story, "errand", lambda deed, _goal: deed)
+    grass_calls, plain_calls = [], []
+    step = NavigationEdge("step", NavigationNode(*TOWN, 3, 2), NavigationNode(*TOWN, 3, 1),
+                          "walk", 1)  # fmt: skip
+    people = SimpleNamespace(
+        graph=SimpleNamespace(story=story, asked=lambda: frozenset(),
+                              hopeless=frozenset()),
+        plan_to_grass=lambda _snap, goal: grass_calls.append(goal) or plan(step),
+        plan=lambda _snap, goal: plain_calls.append(goal) or plan(step),
+        _plan_cache={})
+    goal = SimpleNamespace(
+        objective=SimpleNamespace(objective_id="goal", revision=1, kind="dex"),
+        navigation_target=None, navigation_map_keys=frozenset(),
+        target=SimpleNamespace(species=None, map_key=FAR, npc=None))  # fmt: skip
+    route = open_field.Route()
+    route.plan(SimpleNamespace(among_people=people), snapshot(), goal, 0)
+    assert plain_calls and not grass_calls
+    assert plain_calls[0] is goal
+
+
+def test_a_species_goal_in_its_wild_map_walks_to_grass(monkeypatch):
+    """The established path stays: species goals on a wild map already plan to tiles."""
+    monkeypatch.setattr("pokegent.navigation.capabilities.from_snapshot",
+                        lambda _snap: facts(flags=[HIDES]))
+    story = Told(room(TOWN), room(HOUSE))
+    monkeypatch.setattr(story, "errand", lambda deed, _goal: deed)
+    grass_calls, plain_calls = [], []
+    step = NavigationEdge("step", NavigationNode(*TOWN, 3, 2), NavigationNode(*TOWN, 3, 1),
+                          "walk", 1)  # fmt: skip
+    people = SimpleNamespace(
+        graph=SimpleNamespace(story=story, asked=lambda: frozenset(),
+                              hopeless=frozenset()),
+        plan_to_grass=lambda _snap, goal: grass_calls.append(goal) or plan(step),
+        plan=lambda _snap, goal: plain_calls.append(goal) or plan(step),
+        _plan_cache={})
+    goal = SimpleNamespace(
+        objective=SimpleNamespace(objective_id="goal", revision=1, kind="dex"),
+        navigation_target=None, navigation_map_keys=frozenset([TOWN]),
+        target=SimpleNamespace(species=25, map_key=TOWN, npc=None))  # fmt: skip
+    route = open_field.Route()
+    route.plan(SimpleNamespace(among_people=people), snapshot(), goal, 0)
+    assert grass_calls and not plain_calls
+    assert grass_calls[0] is goal
+
+
 def test_when_what_opens_a_way_lies_behind_it_another_way_is_taken(monkeypatch):
     """The captain with the machine lives beyond the very tree: then not through the tree."""
     monkeypatch.setattr("pokegent.navigation.capabilities.from_snapshot", lambda _snap: facts())
