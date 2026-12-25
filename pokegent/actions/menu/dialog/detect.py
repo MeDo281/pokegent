@@ -38,6 +38,7 @@ CLAIMS: tuple[ClaimSpec, ...] = (
     ClaimSpec(E.ADVANCE, PriorityClass.FIELD_DIALOG, 10),
     ClaimSpec(E.END, PriorityClass.FIELD_DIALOG, 10),
     ClaimSpec(E.ITEM_RECEIVE, PriorityClass.FIELD_DIALOG, 20),
+    ClaimSpec(E.SLOT_MACHINE, PriorityClass.MODAL, 5),
     ClaimSpec(E.UNKNOWN_DIALOG, PriorityClass.FIELD_DIALOG, 0),
     ClaimSpec(E.MAP_TRANSITION, PriorityClass.BUSY, 10),
     ClaimSpec(E.SCRIPTED_MOVEMENT, PriorityClass.BUSY, 10),

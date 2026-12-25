@@ -1,5 +1,5 @@
 catalog_version: 1
-scene_count: 225
+scene_count: 226
 scenes:
 - scene_id: system.boot
   family: system
@@ -706,6 +706,17 @@ scenes:
   - ACKNOWLEDGE_ITEM
   - BAG_FULL_REPLAN
   guards: Offer only when current RAM proves the action legal.
+- scene_id: dialog.slot_machine
+  family: dialog
+  section: C
+  section_title: Dialog
+  phases:
+  - P0
+  options: LEAVE_SLOT, WAIT_FOR_TEXT
+  verbs:
+  - LEAVE_SLOT
+  - WAIT_FOR_TEXT
+  guards: Offer only when current RAM proves the action legal. A is never offered here (it bets Coins).
 - scene_id: dialog.starter_choice
   family: dialog
   section: C
