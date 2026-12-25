@@ -369,12 +369,17 @@ class Supervisor:
             return record
         if record["status"] == "blocked":
             # A controlled interrupt (a ``requested`` stop — the operator touched
-            # ``restart``/``stop`` or the unit got SIGTERM/SIGINT) whose runner never
-            # published a successor must resume from the last verified state the run
-            # started from rather than stay blocked forever and spin empty-port
-            # restarts.  That start pointer was validated as a nonempty absolute file
-            # before the segment launched.  Genuine unrequested failures (corruption,
-            # rejected/missing successor) stay fail-closed below.
+            # ``restart``/``stop`` or the unit got SIGTERM/SIGINT) must resume from
+            # the run's OWN published successor when one exists: the runner wrote an
+            # accepted final.state (state_ok=True) before being stopped, so the
+            # current.state pointer must advance to it (issue #936 — previously the
+            # pointer stayed on the segment's start state, which could be weeks stale
+            # after a deploy churn).  Only when the runner never published a
+            # successor does a controlled interrupt fall back to the last verified
+            # state the run started from (that start pointer was validated as a
+            # nonempty absolute file before the segment launched).  Genuine
+            # unrequested failures (corruption, rejected/missing successor) stay
+            # fail-closed below.
             requested_flag = record.get("requested")
             forced_flag = record.get("forced")
             # Only genuine boolean flags resume; a JSON string like "false" must not.
@@ -397,10 +402,20 @@ class Supervisor:
                         "invalid stalled segment count; ownership needs review"
                     )
                 out = Path(out_value)
-                start = Path(state_value)
+                # Prefer the interrupted run's OWN published successor when the runner
+                # accepted one (state_ok=True, issue #936): promote() validates the
+                # final.state and advances current.state to it, so a controlled
+                # interrupt no longer leaves the pointer on the run's start state,
+                # which can be weeks stale after a deploy churn (04.12. live-0560 vs
+                # 25.12. live-1054).  Only when the runner never published a valid
+                # successor fall back to the last verified start pointer below.
+                try:
+                    start = self.promote(out)
+                except (ValueError, OSError):
+                    start = Path(state_value)
                 self.journal(
-                    "blocked record was a controlled interrupt without a successor; "
-                    "resuming from last verified state " + str(start.resolve())
+                    "blocked record was a controlled interrupt; resuming from "
+                    + str(start.resolve())
                 )
                 result = payload(record, out)
                 result.update(
