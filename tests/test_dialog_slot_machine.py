@@ -28,17 +28,31 @@ from pokegent.state.scenes import SceneResult
 
 SLOT_CALLBACK = 0x0813F898
 
+#: Every gMain.callback2 phase of the same slot machine screen (pret slot_machine.c MainTasks).
+#: MainTask_NoCoinsGameOver (0x0813F94C) is reached when the player says YES without coins;
+#: live-1064 (2026-12-25) hit it after the reel loop and every detector missed the phase, so the
+#: run escalated to scene.unknown and died. All seven phases are the same named screen.
+SLOT_FAMILY = (
+    0x0813F898,  # MainTask_SlotsGameLoop
+    0x0813F94C,  # MainTask_NoCoinsGameOver
+    0x0813F964,  # MainTask_ShowHelp
+    0x0813F9A4,  # MainTask_ConfirmExitGame
+    0x0813FAA8,  # MainTask_DarnNoPayout
+    0x0813FAE4,  # MainTask_WinHandlePayout
+    0x0813FB08,  # MainTask_ExitSlots
+)
 
-def _slot_ui():
-    """An otherwise-healthy snapshot whose callback2 is the slot machine main callback."""
+
+def _slot_ui(callback: int = SLOT_CALLBACK):
+    """An otherwise-healthy snapshot whose callback2 is a slot machine main callback."""
     section = {"valid": True, "confidence": 1}
     return UiEvidence.model_validate(
         {
             "valid": True,
-            "callback_id": f"fn:0x{SLOT_CALLBACK:08X}",
+            "callback_id": f"fn:0x{callback:08X}",
             "main": {
                 **section,
-                "callback2": {"ptr": SLOT_CALLBACK, "name": None, "verified": False},
+                "callback2": {"ptr": callback, "name": None, "verified": False},
                 "in_battle": False,
             },
             "tasks": {**section, "active": []},
@@ -78,6 +92,14 @@ def test_slot_machine_screen_is_detected():
     assert verdict.scene_id == D.SLOT_MACHINE
     assert not verdict.busy
     assert verdict.evidence["mechanism"] == "game_corner_slot"
+
+
+def test_every_slot_machine_phase_is_detected():
+    for callback in SLOT_FAMILY:
+        verdict = D.classify(_snap(ui=_slot_ui(callback=callback)))
+        assert verdict is not None, hex(callback)
+        assert verdict.scene_id == D.SLOT_MACHINE, hex(callback)
+        assert verdict.evidence["mechanism"] == "game_corner_slot", hex(callback)
 
 
 def test_slot_machine_screen_offers_leave_and_wait_only():
