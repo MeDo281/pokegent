@@ -49,11 +49,17 @@ GRID_CHOICE = "dialog.grid_choice"
 LIST = "dialog.list"
 HEAL_OFFER = "dialog.heal_offer"
 ITEM_RECEIVE = "dialog.item_receive"
+SLOT_MACHINE = "dialog.slot_machine"
 UNKNOWN_DIALOG = "dialog.unknown"
 MAP_TRANSITION = "field.map_transition"
 SCRIPTED_MOVEMENT = "field.scripted_movement"
 WHITEOUT = "system.whiteout"
 QUEST_LOG = "system.quest_log_playback"
+
+#: gMain.callback2 of the Celadon Game Corner slot machine screen ("MainTask_SlotsGameLoop" in
+#: pret/pokefirered src/slot_machine.c; reached by saying YES to a slot machine sign or clerk).
+#: The profile has no symbol for it, so the check is by raw address (thumb bit masked).
+SLOT_MACHINE_CALLBACK = 0x0813F898
 
 #: opaque task signature of the post-whiteout "scurried to a POKeMON CENTER" box (profile-bound,
 #: unnamed in the profile). Seen in `pre-system1-live-trace.state` and one more corpus state, with
@@ -93,6 +99,13 @@ class Verdict:
 def callback_name(ui: UiEvidence) -> str | None:
     cb = ui.main.callback2
     return cb.name if cb is not None else None
+
+
+def slot_machine_open(ui: UiEvidence) -> bool:
+    """The Celadon Game Corner slot machine screen (callback2 == MainTask_SlotsGameLoop)."""
+    cb = ui.main.callback2
+    ptr = getattr(cb, "ptr", None)
+    return bool(ui.main.valid and ptr is not None and (ptr & ~1) == SLOT_MACHINE_CALLBACK)
 
 
 def native_name(ui: UiEvidence) -> str | None:
@@ -377,6 +390,17 @@ def classify(snapshot: StateSnapshot, text: DialogText | None = None) -> Verdict
         )
     if ui.main.in_battle:
         return None  # battle (incl. capture naming) belongs to the battle family
+
+    # The Game Corner slot machine runs under its own main callback, not the overworld. Before it
+    # was named, the frame was scene.unknown and the run escalated and died (live-1047). B exits
+    # the machine (pret src/slot_machine.c MainTask_SlotsGameLoop), so the screen is handled here.
+    if slot_machine_open(ui):
+        return Verdict(
+            SLOT_MACHINE,
+            0.95,
+            False,
+            {"mechanism": "game_corner_slot", "callback": cb},
+        )
 
     if party_exit_yes_no_open(ui):
         return Verdict(

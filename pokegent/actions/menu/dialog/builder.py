@@ -20,6 +20,7 @@ Rules this file enforces (each has a test):
 from __future__ import annotations
 
 from pokegent.actions._exec.contracts import ActionContract, ExpectedState
+from pokegent.actions.keys import POST_PRESSED, REF_TAP, REF_WAIT
 from pokegent.actions.menu.dialog import evidence as E
 from pokegent.actions.menu.dialog.prompts import (
     PromptInfo,
@@ -87,6 +88,7 @@ class DialogBuilder:
             E.ADVANCE: self._press_a,
             E.END: self._press_a,
             E.ITEM_RECEIVE: self._press_a,
+            E.SLOT_MACHINE: self._slot,
             E.YES_NO: self._yes_no,
             E.HEAL_OFFER: self._yes_no,
             E.MULTICHOICE: self._multichoice,
@@ -140,6 +142,49 @@ class DialogBuilder:
                 text=text.digest if text is not None else None,
             ),
             context={"summary": "A text box is printing.", **_ctx_text(text)},
+        )
+
+    # -- dialog.slot_machine (Celadon Game Corner) -----------------------------------------------
+
+    def _slot(self, ctx, snapshot, ui, text) -> FrameDraft:
+        """The slot machine screen of the Game Corner.
+
+        B leaves the machine (the game asks a confirm yes/no first), so the typed leave option
+        uses the same verified tap as the key:* row. A stays out of the child's hands on this
+        screen: it bets Coins. The reels animate without input, so the wait option is real.
+        """
+        leave = Option(
+            id="leave_slot",
+            label="Leave the game machine",
+            description="Press B to quit the slot machine; the game asks for confirmation first.",
+            legality=Legality.LEGAL,
+            executor_ref=REF_TAP,
+            executor_args={"button": "B"},
+            postcondition_ref=POST_PRESSED,
+            risk=Risk.LOW,
+            verb="LEAVE_SLOT",
+            facts={"inputs": 1, "coin_spend": False},
+        )
+        wait = Option(
+            id="wait",
+            label="Wait half a second",
+            description="Let the slot machine run without pressing a button.",
+            legality=Legality.LEGAL,
+            executor_ref=REF_WAIT,
+            postcondition_ref=POST_PRESSED,
+            risk=Risk.LOW,
+            verb="WAIT_FOR_TEXT",
+            facts={"inputs": 0},
+        )
+        return FrameDraft(
+            options=(leave, wait),
+            state_fingerprint=fingerprint(
+                E.SLOT_MACHINE, callback=E.SLOT_MACHINE_CALLBACK
+            ),
+            context={
+                "summary": "The Game Corner slot machine is running; the way out is B.",
+                "slot_machine": True,
+            },
         )
 
     # -- dialog.advance / dialog.end / dialog.item_receive -----------------------------------------
@@ -328,6 +373,25 @@ class DialogBuilder:
             no_effect = ("Returns to the replacement question; not offered during recovery."
                          if stopping else "Declines replacement and asks whether to stop learning.")
             yes_facts = {"prompt_kind": "party_learning", "effect_known": True}
+        if (
+            mechanism == "script"
+            and snapshot.map is not None
+            and snapshot.map.identity.group == 10
+            and snapshot.map.identity.number == 14
+        ):
+            # Celadon Game Corner: a scripted yes/no that no other mechanism explains is a slot
+            # machine offer (live-1047: the sign text was unreadable, the child answered YES, and
+            # the unmodeled slot screen killed the run). Name the consequence so the decider can
+            # decline instead of gambling Coins.
+            yes_effect = (
+                "Starts the slot machine: bets Coins and plays the minigame (side content)."
+            )
+            no_effect = "Declines the slot machine offer; the story objective stays on track."
+            yes_facts = {
+                **yes_facts,
+                "prompt_kind": "game_corner_slot",
+                "effect_known": True,
+            }
         # Every yes/no adapter option participates in the common affirmative-first
         # ordering contract, including prompts that are not START-menu prompts.
         yes_facts = {**yes_facts, "affirmative": True}
