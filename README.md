@@ -51,8 +51,8 @@ They are marked, and [one setting](docs/play.md#open-mode) turns this off.
 |---|---|---|
 | Ubuntu 24.04 (x86_64) | [one package](docs/getting-started/platforms.md#ubuntu-2404) | Played for hours, up to the Hall of Fame |
 | Windows 10 and 11 | [WSL with Ubuntu 24.04](docs/getting-started/platforms.md#windows), then as above | The same runs, inside WSL |
-| macOS (Apple silicon and Intel) | [Apple's command line tools and uv](docs/getting-started/platforms.md#macos) | @@MAC@@ |
-| Other Linux | [a compiler and uv](docs/getting-started/platforms.md#other-linux) | @@LINUX@@ |
+| macOS (Apple silicon and Intel) | [Apple's command line tools and uv](docs/getting-started/platforms.md#macos) | Played for days with an earlier version ([@MeDo281](https://github.com/aimd-labs/pokegent/pull/580)). The installer uses that recipe but has not run on a Mac yet |
+| Other Linux | [a compiler and uv](docs/getting-started/platforms.md#other-linux) | Installer checked on fresh Debian 13, Fedora and Arch (x86_64); first steps played on Debian. ARM is untested |
 
 **Game:** FireRed, USA, Rev 0 (also called 1.0). Other editions are refused, not guessed.
 Pokegent contains no ROM, no save and no game data. It builds what it needs from your ROM, on your
