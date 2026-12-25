@@ -19,7 +19,6 @@ table (monkeypatched) and the shared already-satisfied snapshot helpers.
 import importlib
 
 import pytest
-
 from test_objective_already_satisfied import (
     MAP,
     MAP_KEY,
@@ -64,11 +63,16 @@ def unowned_elsewhere_table():
     return [
         Encounter(map=MAP, method="land", species=16, probability=0.5, min_level=3, max_level=5),
         Encounter(map=MAP, method="land", species=19, probability=0.5, min_level=3, max_level=5),
-        Encounter(map="Route11", method="land", species=25, probability=1.0, min_level=14, max_level=17),
+        Encounter(
+            map="Route11", method="land", species=25, probability=1.0,
+            min_level=14, max_level=17,
+        ),
     ]
 
 
-def test_dex_count_on_fully_owned_map_is_rejected(tmp_path, monkeypatch, unowned_elsewhere_table):
+def test_dex_count_on_fully_owned_map_is_rejected(
+    tmp_path, monkeypatch, unowned_elsewhere_table
+):
     store = store_with_active(tmp_path)
     store.bind_snapshot(lambda: snapshot(owned=(16, 19)))
     patch_wild_table(monkeypatch, unowned_elsewhere_table)
@@ -81,7 +85,9 @@ def test_dex_count_on_fully_owned_map_is_rejected(tmp_path, monkeypatch, unowned
     assert store.revision() == 1
 
 
-def test_dex_count_on_map_with_unowned_species_is_accepted(tmp_path, monkeypatch, unowned_elsewhere_table):
+def test_dex_count_on_map_with_unowned_species_is_accepted(
+    tmp_path, monkeypatch, unowned_elsewhere_table
+):
     # The target map itself still has an unowned wild species: keep accepting.
     store = store_with_active(tmp_path)
     store.bind_snapshot(lambda: snapshot(owned=(16,)))
@@ -93,7 +99,9 @@ def test_dex_count_on_map_with_unowned_species_is_accepted(tmp_path, monkeypatch
     assert store.current().revision == 2
 
 
-def test_dex_count_without_map_keeps_historical_acceptance(tmp_path, monkeypatch, unowned_elsewhere_table):
+def test_dex_count_without_map_keeps_historical_acceptance(
+    tmp_path, monkeypatch, unowned_elsewhere_table
+):
     # No concrete map: the planner may pick any map later; never reject on this rule.
     store = store_with_active(tmp_path)
     store.bind_snapshot(lambda: snapshot(owned=(16, 19)))
@@ -105,7 +113,9 @@ def test_dex_count_without_map_keeps_historical_acceptance(tmp_path, monkeypatch
     assert store.current().revision == 2
 
 
-def test_dex_count_with_unreadable_or_missing_snapshot_stays_accepted(tmp_path, monkeypatch, unowned_elsewhere_table):
+def test_dex_count_with_unreadable_or_missing_snapshot_stays_accepted(
+    tmp_path, monkeypatch, unowned_elsewhere_table
+):
     # Optional admission fact: without usable RAM the check fails open.
     unreadable = store_with_active(tmp_path)
     unreadable.bind_snapshot(lambda: snapshot(usable=False))
