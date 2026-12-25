@@ -5,6 +5,9 @@ description: Review live Pokegent run boundaries and propose fresh, verifiable o
 
 # Persistent owner review
 
+This skill is for the reviewer of a game that runs around the clock. To play yourself, read
+[SETUP.md](../../SETUP.md) and `pokegent agent guide`.
+
 The owner is the strategist. The installed runner alone executes legal game input; the
 continuous supervisor owns segment chaining and state continuity. The observer only reads
 run records and queues reviews. All three can continue independently of an owner turn.
@@ -57,6 +60,6 @@ implied by a notification. Unknown legality stays fail-closed. Infrastructure fa
 missing facts require explicit owner/maintainer attention. Per-choice hybrid decisions
 need their own consumer; this review channel does not answer pending decision frames.
 
-Changes to source go through a focused PR and maintainer review. Agent bots never merge.
+Changes to source go through a focused PR and maintainer review. Who merges is in the [merge policy](../../CONTRIBUTING.md#review-and-merge-policy).
 See [delivery configuration](review-delivery.md), [runtime contracts](../../docs/contracts.md),
 and [objective schema](../../docs/objective-file.md).

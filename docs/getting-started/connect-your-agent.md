@@ -2,7 +2,7 @@
 
 Use Python 3.11 and the installed checkout environment. Emulator runs also require
 [local ROM data setup](../local-data.md#explicit-local-setup) and
-[native mGBA prerequisites](native-install.md). Keep your ROM, saved state, generated
+[the mGBA installation](platforms.md). Keep your ROM, saved state, generated
 files and run configuration outside the checkout. Start a fresh game with the
 [clean-start recipe](clean-start.md), which records the accepted local result and host limits.
 

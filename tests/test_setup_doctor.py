@@ -96,20 +96,30 @@ def test_read_failure_hides_private_exception(monkeypatch, invented_rom):
     assert result == {"status": "blocked", "reason": "rom_unreadable"}
 
 
-@pytest.mark.parametrize("version,expected", [("24.04", "pass"), ("26.04", "blocked")])
-def test_host_boundary(monkeypatch, version, expected):
-    monkeypatch.setattr(doctor.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(doctor.platform, "machine", lambda: "x86_64")
+@pytest.mark.parametrize("system,machine,expected", [
+    ("Linux", "x86_64", "pass"),
+    ("Linux", "aarch64", "pass"),
+    ("Darwin", "arm64", "pass"),
+    ("Darwin", "x86_64", "pass"),
+    ("Windows", "AMD64", "blocked"),
+    ("Linux", "armv7l", "blocked"),
+])
+def test_host_boundary_is_what_the_installer_prepares(monkeypatch, system, machine, expected):
+    monkeypatch.setattr(doctor.platform, "system", lambda: system)
+    monkeypatch.setattr(doctor.platform, "machine", lambda: machine)
     monkeypatch.setattr(
         doctor.platform, "freedesktop_os_release",
-        lambda: {"ID": "ubuntu", "VERSION_ID": version},
+        lambda: {"ID": "ubuntu", "VERSION_ID": "26.04"}, raising=False,
     )
     assert doctor._host_check()["status"] == expected
 
 
 def test_binding_metadata_is_not_native_proof(monkeypatch):
-    monkeypatch.setattr(doctor.metadata, "version", lambda _: "0.10.2")
-    assert doctor._binding_check()["reason"] == "documented_binding_metadata"
+    for version in ("0.10.2", "0.10.5"):
+        monkeypatch.setattr(doctor.metadata, "version", lambda _, v=version: v)
+        assert doctor._binding_check()["reason"] == "documented_binding_metadata"
+    monkeypatch.setattr(doctor.metadata, "version", lambda _: "0.9.0")
+    assert doctor._binding_check()["reason"] == "binding_version_not_qualified"
 
     def missing(_):
         raise metadata.PackageNotFoundError("mgba")

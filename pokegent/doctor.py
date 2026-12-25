@@ -36,15 +36,13 @@ def _host_check() -> dict:
     except (OSError, AttributeError):
         release = {}
     distro, version = release.get("ID"), release.get("VERSION_ID")
-    supported = (
-        system == "Linux"
-        and machine in ("x86_64", "amd64")
-        and distro == "ubuntu"
-        and version == "24.04"
+    # The hosts tools/install.sh prepares; docs/getting-started/platforms.md lists them.
+    supported = system in ("Linux", "Darwin") and machine in (
+        "x86_64", "amd64", "arm64", "aarch64"
     )
     return _check(
         "pass" if supported else "blocked",
-        "documented_host" if supported else "host_not_qualified",
+        "installer_host" if supported else "host_not_supported",
         system=system,
         architecture=machine,
         distro=distro,
@@ -71,7 +69,7 @@ def _binding_check() -> dict:
         return _check("blocked", "mgba_metadata_missing")
     except (OSError, ValueError):
         return _check("blocked", "mgba_metadata_unreadable")
-    supported = version == "0.10.2"
+    supported = version in ("0.10.2", "0.10.5")  # the two versions tools/install.sh installs
     return _check(
         "pass" if supported else "blocked",
         "documented_binding_metadata" if supported else "binding_version_not_qualified",

@@ -3,14 +3,14 @@
 `pokegent play` sets up once, goes on with the game you played last (or starts a new one) and runs
 the agent bridge. You choose who decides: a model endpoint, an MCP harness, or your own code.
 
-Pokegent is alpha. Read [what is tested](../README.md#tested-combinations) before you rely on it.
+Pokegent is alpha; see [where it runs](../README.md#where-it-runs).
 
 ## Install
 
 You need:
 
-- Linux x86_64. On Windows, use WSL. The emulator binding has no Windows build.
-- `python3.11` or [uv](https://docs.astral.sh/uv/), and `curl`.
+- Linux, macOS, or Windows with WSL. [Platforms](getting-started/platforms.md) has the few steps each system
+  needs before the installer.
 - Your own legally obtained FireRed (USA, Rev 0) ROM, kept outside the checkout.
 
 ```sh
@@ -21,11 +21,10 @@ bash tools/install.sh
 ```
 
 `tools/install.sh` needs no root. It creates a Python environment, downloads pinned and
-hash-checked mGBA artifacts, installs this checkout (keep it, the install is editable) and writes
+hash-checked mGBA files (or builds mGBA from its pinned source), installs this checkout (keep it, the install is editable) and writes
 the launcher `~/.pokegent/bin/pokegent`. `POKEGENT_HOME` changes the directory. You can run the
-script again; finished steps are kept. It does not install host libraries. If mGBA does not load,
-see [native mGBA setup](getting-started/native-install.md). The tested native combination is in
-the README table; the script does not extend it to other distributions.
+script again; finished steps are kept. If mGBA does not load, see
+[when it does not work](getting-started/platforms.md#when-it-does-not-work).
 
 In the rest of this page, `pokegent` means that launcher.
 
@@ -311,7 +310,7 @@ To watch a run, let another program read the bridge and these files; see
 | Message or symptom | What to do |
 | --- | --- |
 | `no ROM given` / `ROM not found` | Pass `--rom /path/to/firered.gba`. |
-| `the mGBA backend does not load` | On Windows, run `play` inside WSL. On Linux, see [native setup](getting-started/native-install.md) for missing host libraries. |
+| `the mGBA backend does not load` | Run `bash tools/install.sh` again. On Windows, run `play` inside WSL. See [platforms](getting-started/platforms.md#when-it-does-not-work). |
 | `the game data could not be generated` | Read the message above it. Check the ROM revision and the network. See [local data](local-data.md). |
 | `another \`pokegent play\` already uses ...` | Stop the other run, or use another `--home` and `--port`. |
 | `no Pokegent run answers on 127.0.0.1:19760` | Start `play`, and give both sides the same `--port`. A Windows client reaches a WSL run only if WSL forwards localhost. |

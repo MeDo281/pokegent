@@ -1,0 +1,64 @@
+--- a/include/mgba/gba/interface.h
++++ b/include/mgba/gba/interface.h
+@@ -101,6 +101,7 @@
+ void GBACartEReaderQueueCard(struct GBA* gba, const void* data, size_t size);
+ 
+ struct EReaderScan;
++#if defined(USE_FFMPEG) || !defined(PYCPARSE)
+ #ifdef USE_PNG
+ MGBA_EXPORT struct EReaderScan* EReaderScanLoadImagePNG(const char* filename);
+ #endif
+@@ -112,6 +113,7 @@
+ MGBA_EXPORT bool EReaderScanCard(struct EReaderScan*);
+ MGBA_EXPORT void EReaderScanOutputBitmap(const struct EReaderScan*, void* output, size_t stride);
+ MGBA_EXPORT bool EReaderScanSaveRaw(const struct EReaderScan*, const char* filename, bool strict);
++#endif
+ 
+ CXX_GUARD_END
+ 
+--- a/include/mgba/internal/gba/cart/ereader.h
++++ b/include/mgba/internal/gba/cart/ereader.h
+@@ -79,6 +79,7 @@
+ 	struct EReaderCard cards[EREADER_CARDS_MAX];
+ };
+ 
++#if defined(USE_FFMPEG) || !defined(PYCPARSE)
+ struct EReaderAnchor;
+ struct EReaderBlock;
+ DECLARE_VECTOR(EReaderAnchorList, struct EReaderAnchor);
+@@ -103,6 +104,7 @@
+ 	struct EReaderAnchorList anchors;
+ 	struct EReaderBlockList blocks;
+ };
++#endif
+ 
+ void GBACartEReaderInit(struct GBACartEReader* ereader);
+ void GBACartEReaderDeinit(struct GBACartEReader* ereader);
+@@ -112,6 +114,7 @@
+ uint8_t GBACartEReaderReadFlash(struct GBACartEReader* ereader, uint32_t address);
+ void GBACartEReaderScan(struct GBACartEReader* ereader, const void* data, size_t size);
+ 
++#if defined(USE_FFMPEG) || !defined(PYCPARSE)
+ struct EReaderScan* EReaderScanCreate(unsigned width, unsigned height);
+ void EReaderScanDetectParams(struct EReaderScan*);
+ void EReaderScanDetectAnchors(struct EReaderScan*);
+@@ -121,6 +124,7 @@
+ void EReaderScanDetectBlockThreshold(struct EReaderScan*, int block);
+ bool EReaderScanRecalibrateBlock(struct EReaderScan*, int block);
+ bool EReaderScanScanBlock(struct EReaderScan*, int block, bool strict);
++#endif
+ 
+ CXX_GUARD_END
+ 
+--- a/src/platform/python/setup.py
++++ b/src/platform/python/setup.py
+@@ -11,7 +11,8 @@
+ 
+ 
+ version = '{}.{}.{}'.format(*(get_version_component(p) for p in ('LIB_VERSION_MAJOR', 'LIB_VERSION_MINOR', 'LIB_VERSION_PATCH')))
+-if not get_version_component('GIT_TAG'):
++# A release archive has no git metadata (GIT_REV=-1): keep its declared version.
++if not get_version_component('GIT_TAG') and get_version_component('GIT_REV') != '-1':
+     version += '.{}+g{}'.format(*(get_version_component(p) for p in ('GIT_REV', 'GIT_COMMIT_SHORT')))
+ 
+ setup(

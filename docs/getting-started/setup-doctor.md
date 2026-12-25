@@ -1,37 +1,22 @@
-# Setup doctor (static prerequisite report)
-
-After installing the Pokegent Python package in the intended environment, use the console
-script to inspect first-run prerequisites without launching or installing anything:
+# Setup check: `pokegent doctor`
 
 ```sh
-pokegent doctor --rom /absolute/private/own-game.gba
+~/.pokegent/bin/pokegent doctor --rom /path/to/firered.gba
 ```
 
-Omit `--rom` to see that an explicit path is still required. The command does not search for
-ROMs or use an inherited `FIRERED_ROM_PATH`. The current first-run scope is the documented
-Ubuntu 24.04 amd64, CPython 3.11, mGBA binding 0.10.2 and shipped supported FireRed profile.
-Other titles/platforms remain unqualified. An operator-provided profile override is not covered.
+It reads and reports, and changes nothing: no game, no network, no model. It exits with 0 if nothing is in
+the way (`static_preflight_passed`) and with 2 if something is (`blocked`).
 
-The JSON schema `setup-doctor/1` has an overall status and named checks with a
-`pass`, `blocked` or `pending` status and a stable reason code:
+The JSON (`setup-doctor/1`) has one entry per check with a status and a reason:
 
-- Host and interpreter: matches the documented environment, not full host provisioning.
-- mGBA metadata: matches the documented installed distribution version, **not** an import/ABI test.
-- ROM: explicit local regular file, bounded read (at most 32 MiB plus one byte), exact shipped
-  identity via the existing profile validator. No extension-based support claim. The check is
-  point-in-time and assumes user-controlled paths; runtime admission still must verify inputs.
-- Native ABI, local data, runtime and gameplay remain pending. A static pass cannot prove them.
+| Check | `pass` means | If it is `blocked` |
+|---|---|---|
+| `host` | Linux or macOS on x86_64 or arm64 | On Windows, use WSL ([platforms](platforms.md#windows)) |
+| `python` | CPython 3.11 | Run `bash tools/install.sh` |
+| `mgba_metadata` | The emulator package has a version the installer uses | Run `bash tools/install.sh` |
+| `rom` | The file is FireRed USA Rev 0, checked by its hash | Use the right ROM; the name of the file does not matter |
 
-The installed console script and `python -m pokegent.cli doctor` both exit 0 for
-`static_preflight_passed` and 2 for `blocked`.
-No ROM, save, generated local data, config or installation changes are performed; no provider,
-emulator, subprocess or network calls are made by the doctor. Ordinary Python imports may
-produce interpreter caches. The report omits private paths, measured ROM hashes and exception
-details. Review local diagnostic output before sharing.
+`native_abi`, `local_data`, `runtime` and `gameplay` always say `pending`: only a start can prove them.
+`pokegent play` does that. The next step after a pass is [playing](../play.md).
 
-Next actions are the existing [native preflight](native-install.md),
-[local data setup](../local-data.md#explicit-local-setup),
-[agent connection](connect-your-agent.md) and [clean-start verification](clean-start.md).
-Do not bypass a blocked check or claim gameplay readiness. Full bootstrap, native diagnostics,
-cache checks and fresh-agent acceptance remain separate work under
-[#555](https://github.com/aimd-labs/pokegent/issues/555).
+The report contains no path and no ROM hash.
