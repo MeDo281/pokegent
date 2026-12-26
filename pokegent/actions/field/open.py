@@ -55,7 +55,7 @@ def draft(builder: FieldBuilder, ctx: BuildContext) -> FrameDraft:
     player, ident = state.player, state.identity
     here = ident.group, ident.number
     objective, resolved = builder.current_objective(ctx)
-    options = _map_options(builder, ctx, state)
+    options = _map_options(builder, ctx, state, training=_trains_here(resolved, here))
     forms: tuple[Form, ...] = (direct.TILES,)
     if ctx.scene.scene_id == E.FREE and builder.item_options is not None:
         medicine, bag = _bag(
@@ -97,12 +97,24 @@ def draft(builder: FieldBuilder, ctx: BuildContext) -> FrameDraft:
     )
 
 
-def _map_options(builder: FieldBuilder, ctx: BuildContext, state: MapState) -> list[Option]:
+def _trains_here(resolved: Any, here: tuple[int, int]) -> bool:
+    """A training goal for this map, or for no map in particular."""
+    if resolved is None or resolved.objective.kind != "train":
+        return False
+    end = resolved.navigation_target or resolved.target
+    return end.map_key in (None, here)
+
+
+def _map_options(
+    builder: FieldBuilder, ctx: BuildContext, state: MapState, *, training: bool = False
+) -> list[Option]:
     snap = ctx.snapshot
     nav = N.Navigator(state)
     search = nav.search()
     signature = capability_signature(snap)
-    targets = T.enumerate_targets(state, nav, surf_capable=surf_capability(snap).available)
+    # A cave floor or open water shows no patch, so its run is a target only for a training goal.
+    targets = T.enumerate_targets(
+        state, nav, surf_capable=surf_capability(snap).available, training=training)  # fmt: skip
     options = builder.target_options(ctx, targets, nav, search, signature)
     if builder.world is not None:
         options = builder.name_options(options, snap)
@@ -633,7 +645,7 @@ def _last_action(
         if species is not None and here in resolved.navigation_map_keys:
             return species in facts.get("encounter_species", ())
         if resolved.objective.kind == "train":
-            return kind == "grass" and end.map_key == here
+            return kind == "grass" and _trains_here(resolved, here)
         if goal.item is not None and kind == "item" and facts.get("item_id") == goal.item:
             return True
         if end.map_key != here:
